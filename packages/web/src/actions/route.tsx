@@ -18,7 +18,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ActionGroup, ActionItem, Agent, Project } from '@conductor/shared';
 import { ACTION_DESCRIPTION_MAX, ACTION_NAME_MAX } from '@conductor/shared';
 import type { ScreenDef } from '../lib/screens.js';
-import { useAgents, useProjects } from '../lib/store.js';
+import { useAgents, useJobs, useProjects } from '../lib/store.js';
 import { useRoute } from '../shell/Navigator.js';
 import { openActions, openProject } from '../shell/nav.js';
 import { projClass, projectColors } from '../lib/projectColor.js';
@@ -29,6 +29,7 @@ import {
   ITEM_STATUS,
   PRIORITIES,
   addTarget,
+  agentLabelMap,
   agentName,
   assignable,
   canEdit,
@@ -90,11 +91,14 @@ function AssignPick({
   cmd,
   label,
   give,
+  labels,
 }: {
   agents: Agent[];
   cmd: CommandHandle;
   label: string;
   give: (agentId: string) => ReturnType<typeof assign>;
+  /** Each agent's name and job (`agentLabelMap`), not its type alone. */
+  labels: ReadonlyMap<string, string>;
 }) {
   return (
     <select
@@ -111,7 +115,7 @@ function AssignPick({
       <option value="">{agents.length === 0 ? 'no agents to give it to' : 'give to…'}</option>
       {agents.map((a) => (
         <option key={a.id} value={a.id}>
-          {a.name || a.role}
+          {labels.get(a.id) ?? a.name ?? a.role} ({a.status})
         </option>
       ))}
     </select>
@@ -194,6 +198,7 @@ function ItemRow({
   dragging,
   setDragging,
   focused,
+  labels,
 }: {
   project: Project;
   group: ActionGroup;
@@ -203,6 +208,8 @@ function ItemRow({
   setDragging: (id: string | null) => void;
   /** The item a link named (the navigator's): open, and scrolled to. */
   focused?: boolean;
+  /** The project's agents by name and job (`agentLabelMap`). */
+  labels: ReadonlyMap<string, string>;
 }) {
   const cmd = useCommand();
   const [open, setOpen] = useState(focused === true);
@@ -211,8 +218,7 @@ function ItemRow({
     if (focused) row.current?.scrollIntoView({ block: 'nearest' });
   }, [focused]);
   const [editing, setEditing] = useState(false);
-  const allAgents = useAgents();
-  const who = agentName(allAgents, item.agentId);
+  const who = agentName(labels, item.agentId);
   const move = holdMove(item);
   return (
     <li
@@ -268,6 +274,7 @@ function ItemRow({
                 cmd={cmd}
                 label={`Give #${item.number} alone to an agent`}
                 give={(agentId) => assign(project.id, agentId, { itemId: item.id })}
+                labels={labels}
               />
             )}
             {item.agentId && item.status !== 'closed' && (
@@ -316,9 +323,11 @@ function GroupPane({ project, group, agents, itemId }: { project: Project; group
   const cmd = useCommand();
   const adding = useCommand();
   const allAgents = useAgents();
+  const jobs = useJobs();
+  const labels = useMemo(() => agentLabelMap(allAgents.filter((a) => a.projectId === project.id), jobs), [allAgents, jobs, project.id]);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
-  const owner = agentName(allAgents, group.agentId);
+  const owner = agentName(labels, group.agentId);
   return (
     <section className="ac-pane">
       <div className="ac-pane-head">
@@ -356,7 +365,7 @@ function GroupPane({ project, group, agents, itemId }: { project: Project; group
             </button>
           </>
         ) : (
-          <AssignPick agents={agents} cmd={cmd} label="Give the group to an agent" give={(agentId) => assign(project.id, agentId, { groupId: group.id })} />
+          <AssignPick agents={agents} cmd={cmd} label="Give the group to an agent" give={(agentId) => assign(project.id, agentId, { groupId: group.id })} labels={labels} />
         )}
         <button
           type="button"
@@ -400,7 +409,7 @@ function GroupPane({ project, group, agents, itemId }: { project: Project; group
           }}
         >
           {group.items.map((item) => (
-            <ItemRow key={item.id} project={project} group={group} item={item} agents={agents} dragging={dragging} setDragging={setDragging} focused={item.id === itemId} />
+            <ItemRow key={item.id} project={project} group={group} item={item} agents={agents} dragging={dragging} setDragging={setDragging} focused={item.id === itemId} labels={labels} />
           ))}
         </ol>
       )}

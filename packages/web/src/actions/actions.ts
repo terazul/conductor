@@ -7,7 +7,8 @@
  * name; items in their order, which is the order an agent works them in, and which you drag to change.
  */
 
-import type { ActionGroup, ActionGroupStatus, ActionItem, ActionStatus, Agent, Project } from '@conductor/shared';
+import type { ActionGroup, ActionGroupStatus, ActionItem, ActionStatus, Agent, Job, Project } from '@conductor/shared';
+import { agentLabels, jobWords } from '../fleet/notewords.js';
 import { actionEditable } from '@conductor/shared';
 import { moveBefore } from '../fleet/order.js';
 
@@ -58,11 +59,29 @@ export function assignable(agents: readonly Agent[], projectId: string): Agent[]
   return agents.filter((a) => a.projectId === projectId && a.status !== 'stopped' && !a.parentId);
 }
 
-/** An agent's name as the rows show it: its name if it has one, else its role. */
-export function agentName(agents: readonly Agent[], id: string | undefined): string | null {
+/**
+ * A project's agents as the Actions screen names them: the name you gave one, else its role, and always
+ * its job, `architect · Allow outbound networking…`, so an agent without a name reads as more than its
+ * type. Two the same in one job are told apart by the end of their ids (`agentLabels`, as Notes' picker).
+ */
+export function agentLabelMap(
+  agents: readonly Pick<Agent, 'id' | 'jobId' | 'role' | 'name'>[],
+  jobs: readonly Pick<Job, 'id' | 'prompt' | 'name'>[],
+): Map<string, string> {
+  const labels = agentLabels(
+    agents.map((a) => {
+      const job = jobs.find((j) => j.id === a.jobId);
+      return { agentId: a.id, role: a.name || a.role, ...(job ? { job: jobWords(job) } : {}) };
+    }),
+    true,
+  );
+  return new Map(agents.map((a, i) => [a.id, labels[i]!]));
+}
+
+/** An agent as the rows show it: its label, or that it was removed. Null for none. */
+export function agentName(labels: ReadonlyMap<string, string>, id: string | undefined): string | null {
   if (!id) return null;
-  const a = agents.find((x) => x.id === id);
-  return a ? a.name || a.role : 'a removed agent';
+  return labels.get(id) ?? 'a removed agent';
 }
 
 /** The group's item ids with `dragged` moved before `target` (null: to the end). Null when nothing moves. */
