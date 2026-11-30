@@ -97,7 +97,7 @@ function AssignPick({
   cmd: CommandHandle;
   label: string;
   give: (agentId: string) => ReturnType<typeof assign>;
-  /** Each agent's name and job (`agentLabelMap`), not its type alone. */
+  /** Each agent as the navigator names it (`agentLabelMap`): `developer 2`, or the name you gave it. */
   labels: ReadonlyMap<string, string>;
 }) {
   return (
@@ -208,7 +208,7 @@ function ItemRow({
   setDragging: (id: string | null) => void;
   /** The item a link named (the navigator's): open, and scrolled to. */
   focused?: boolean;
-  /** The project's agents by name and job (`agentLabelMap`). */
+  /** The project's agents as the navigator names them (`agentLabelMap`). */
   labels: ReadonlyMap<string, string>;
 }) {
   const cmd = useCommand();
@@ -324,7 +324,7 @@ function GroupPane({ project, group, agents, itemId }: { project: Project; group
   const adding = useCommand();
   const allAgents = useAgents();
   const jobs = useJobs();
-  const labels = useMemo(() => agentLabelMap(allAgents.filter((a) => a.projectId === project.id), jobs), [allAgents, jobs, project.id]);
+  const labels = useMemo(() => agentLabelMap(allAgents, project.id, jobs), [allAgents, jobs, project.id]);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const owner = agentName(labels, group.agentId);

@@ -8,7 +8,7 @@
  */
 
 import type { ActionGroup, ActionGroupStatus, ActionItem, ActionStatus, Agent, Job, Project } from '@conductor/shared';
-import { agentLabels, jobWords } from '../fleet/notewords.js';
+import { agentTabs } from '../agent/tabs.js';
 import { actionEditable } from '@conductor/shared';
 import { moveBefore } from '../fleet/order.js';
 
@@ -60,22 +60,17 @@ export function assignable(agents: readonly Agent[], projectId: string): Agent[]
 }
 
 /**
- * A project's agents as the Actions screen names them: the name you gave one, else its role, and always
- * its job, `architect · Allow outbound networking…`, so an agent without a name reads as more than its
- * type. Two the same in one job are told apart by the end of their ids (`agentLabels`, as Notes' picker).
+ * A project's agents as the Actions screen names them: exactly as the navigator and the Agent tabs do
+ * (`agentTabs`, with the navigator's job order, newest first), so the name you gave one, else its role,
+ * numbered when the project has more than one, `developer 2`.
  */
 export function agentLabelMap(
-  agents: readonly Pick<Agent, 'id' | 'jobId' | 'role' | 'name'>[],
-  jobs: readonly Pick<Job, 'id' | 'prompt' | 'name'>[],
+  agents: readonly (Pick<Agent, 'id' | 'projectId' | 'jobId' | 'role' | 'status'> & Partial<Pick<Agent, 'name'>>)[],
+  projectId: string,
+  jobs: readonly Pick<Job, 'id' | 'createdAt'>[],
 ): Map<string, string> {
-  const labels = agentLabels(
-    agents.map((a) => {
-      const job = jobs.find((j) => j.id === a.jobId);
-      return { agentId: a.id, role: a.name || a.role, ...(job ? { job: jobWords(job) } : {}) };
-    }),
-    true,
-  );
-  return new Map(agents.map((a, i) => [a.id, labels[i]!]));
+  const jobOrder = [...jobs].sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt)).map((j) => j.id);
+  return new Map(agentTabs([...agents], projectId, jobOrder, [], []).map((t) => [t.id, t.label]));
 }
 
 /** An agent as the rows show it: its label, or that it was removed. Null for none. */
