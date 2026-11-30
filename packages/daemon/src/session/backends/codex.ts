@@ -1,6 +1,7 @@
 /** Run Conductor agents on Codex using the daemon user's ChatGPT subscription. */
 import { randomUUID } from 'node:crypto';
 import type { Autonomy, CodexUsageResponse, CodexUsageWindow, EventPayload, PermissionSuggestion } from '@conductor/shared';
+import { DEFAULT_PORT } from '@conductor/shared';
 import { arbiter } from '../../arbiter/index.js';
 import { broadcastSpend } from '../../daily.js';
 import type { Db } from '../../db/index.js';
@@ -127,6 +128,11 @@ export function codexSuggestions(command: string, proposed: unknown): Permission
   return [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: prefix }], behavior: 'allow', destination: 'session' }];
 }
 
+/** The agent's own Conductor tools endpoint (routes/helpers.ts), as Claude's `helperTools` names it. */
+function conductorTools(agentId: string): string {
+  return `http://127.0.0.1:${Number(process.env['CONDUCTOR_PORT'] ?? DEFAULT_PORT)}/mcp/agents/${encodeURIComponent(agentId)}`;
+}
+
 export function codexAutonomyProblem(autonomy: Autonomy): string | null {
   if (autonomy.allowedTools.length || autonomy.disallowedTools.length) return 'Codex uses its own sandbox and approval modes. Clear Conductor tool rules for this agent.';
   if (autonomy.mode === 'bypassPermissions') return 'Codex requires a sandbox. Choose a different permission mode.';
@@ -205,6 +211,14 @@ export class CodexBackend implements AgentBackend {
               // The local server checks permission and handles write approvals itself.
               default_tools_approval_mode: 'approve',
               tool_timeout_sec: 300,
+            },
+            // Its Actions' action_next and action_close (Amendment 224), from the endpoint Claude's come from.
+            conductor: {
+              url: conductorTools(scope.agentId),
+              enabled: scope.actions === true,
+              ...(process.env['CONDUCTOR_TOKEN'] ? { http_headers: { authorization: `Bearer ${process.env['CONDUCTOR_TOKEN']}` } } : {}),
+              default_tools_approval_mode: 'approve',
+              tool_timeout_sec: 60,
             },
           },
         },

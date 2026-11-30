@@ -264,6 +264,9 @@ function StatusBar() {
         <kbd>n</kbd> notes
       </span>
       <span>
+        <kbd>t</kbd> actions
+      </span>
+      <span>
         <kbd>r</kbd> repeating
       </span>
       <DockButton />

@@ -56,7 +56,8 @@ import { NewFileForm } from '../files/NewFileForm.js';
 import { DeleteConfirm } from '../files/DeleteConfirm.js';
 import { onDisk } from '../files/deleting.js';
 import { followRename, openNew } from '../files/useTabs.js';
-import { SCREEN, openAgent, openProject, recall } from './nav.js';
+import { SCREEN, openActions, openAgent, openProject, recall } from './nav.js';
+import { GROUP_STATUS } from '../actions/actions.js';
 import {
   NAV_TREE_KEY,
   currentProject,
@@ -894,6 +895,30 @@ function ProjectNode({
                 title={n.label}
               >
                 <span className="sh-nav-label">{n.label}</span>
+              </button>
+            ))}
+          </Submenu>
+
+          {/* Its Action groups, sorted by name, each opening the Actions screen on it (Amendment 224). */}
+          <Submenu project={project} part="actions" open={open} title="Actions" count={project.actions.length}>
+            <button
+              type="button"
+              className="sh-nav-row"
+              onClick={() => openActions(project.id)}
+              title={`Open the Actions of ${project.name}`}
+            >
+              <span className="sh-nav-label">{project.actions.length === 0 ? 'no actions yet: add a group' : 'all groups'}</span>
+            </button>
+            {project.actions.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                className="sh-nav-row"
+                onClick={() => openActions(project.id, g.id)}
+                title={`${g.name}: ${GROUP_STATUS[g.status]}, ${g.progress}`}
+              >
+                <span className="sh-nav-label">{g.name}</span>
+                <span className={`sh-nav-act is-${g.status}`}>{GROUP_STATUS[g.status]}</span>
               </button>
             ))}
           </Submenu>

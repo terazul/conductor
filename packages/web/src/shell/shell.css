@@ -588,6 +588,26 @@ summary:has(> .sh-nav-chev)::-webkit-details-marker {
   flex: none;
 }
 
+/* An Action group's status (Amendment 224), coloured as an agent's of the same meaning is. */
+.sh-nav-act {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  flex: none;
+  color: var(--ink3);
+}
+
+.sh-nav-act.is-active {
+  color: var(--status-working);
+}
+
+.sh-nav-act.is-hold {
+  color: var(--status-paused);
+}
+
+.sh-nav-act.is-done {
+  color: var(--status-done);
+}
+
 /* A job a schedule started (Amendment 211): the schedule's name is its title. */
 .sh-nav-from {
   font-size: var(--fs-xs);

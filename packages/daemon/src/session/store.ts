@@ -47,6 +47,7 @@ import {
 } from '@conductor/shared';
 import { row, rows, type Db } from '../db/index.js';
 import { readSettings } from '../settings.js';
+import { projectActions } from './actions.js';
 
 export const nowIso = (): string => new Date().toISOString();
 export const newId = (prefix: string): string => `${prefix}_${randomUUID().slice(0, 12)}`;
@@ -92,6 +93,7 @@ export function projectDirs(db: Db, projectId: string): string[] {
 
 const toProject = (db: Db, r: ProjectRow): Project => {
   const notes = projectNotes(db, r.id);
+  const actions = projectActions(db, r.id);
   return {
     id: r.id,
     name: r.name,
@@ -107,6 +109,8 @@ const toProject = (db: Db, r: ProjectRow): Project => {
     ...(r.color != null ? { color: r.color as ProjectColor } : {}),
     // And none is no field (Amendment 219).
     ...(r.test_command != null ? { testCommand: r.test_command } : {}),
+    // And its Actions, only when it has some (Amendment 224).
+    ...(actions.length > 0 ? { actions } : {}),
   };
 };
 

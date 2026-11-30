@@ -33,6 +33,10 @@ interface RpcRequest {
 }
 
 export const HAND_OFF = 'hand_off';
+/** Amendment 224: the Actions an agent is given, worked one at a time. */
+export const ACTION_NEXT = 'action_next';
+export const ACTION_CLOSE = 'action_close';
+const ACTION_TOOLS = new Set([ACTION_NEXT, ACTION_CLOSE]);
 
 export const MCP_TOOLS = [
   {
@@ -70,7 +74,30 @@ export const MCP_TOOLS = [
       required: ['summary'],
     },
   },
+  {
+    name: ACTION_NEXT,
+    description:
+      "Your next Action: the next thing the user gave you to do in this project's Actions, with its # and what it asks. " +
+      'It is marked active. Do it, then call action_close with its # and what you did. Call action_next again for the ' +
+      'one after; when it says there is nothing left, you are done.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: ACTION_CLOSE,
+    description:
+      'Close an Action you have finished, by its #, with a summary of what you did and anything left for the user. Only ' +
+      'your own; one the user put on hold, stop working on.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        number: { type: 'integer', description: "The Action's #, as action_next gave it." },
+        summary: { type: 'string', description: 'What you did, the files you changed, and anything left for the user.' },
+      },
+      required: ['number', 'summary'],
+    },
+  },
 ];
+
 
 /** A role an orchestrated stack's orchestrator may start, as its `start_helper` is told (Amendment 128). */
 export interface ToolRole {
@@ -91,6 +118,8 @@ export interface ToolAccess {
   handOff?: boolean;
   /** Amendment 128: the roles its `start_helper` may name. Absent or empty: an ordinary orchestrator, with no role. */
   roles?: readonly ToolRole[];
+  /** Amendment 224: it has Actions to do, so it gets `action_next` and `action_close`. */
+  actions?: boolean;
 }
 
 /** One tool as the endpoint lists it, and as Copilot's and OpenRouter's in-process tools are defined from it. */
@@ -141,7 +170,9 @@ export function startHelperWithRoles(roles: readonly ToolRole[]): McpTool {
 /** The tools this agent is given, in the order of `MCP_TOOLS`. */
 export function toolsFor(access: ToolAccess): McpTool[] {
   const roles = access.roles ?? [];
-  return MCP_TOOLS.filter((t) => (t.name === HAND_OFF ? access.handOff === true : (access.helperCap ?? 0) > 0)).map((t) =>
+  return MCP_TOOLS.filter((t) =>
+    t.name === HAND_OFF ? access.handOff === true : ACTION_TOOLS.has(t.name) ? access.actions === true : (access.helperCap ?? 0) > 0,
+  ).map((t) =>
     t.name === 'start_helper' && roles.length > 0 ? startHelperWithRoles(roles) : t,
   );
 }
@@ -189,6 +220,28 @@ export function callTool(agentId: string, name: string, args: Record<string, unk
       return text(
         `Handed off. ${waiting.join(' and ')} will start once your turn ends, and will be told your summary first. ` +
           'End your turn now if you have nothing else to do.',
+      );
+    }
+    if (name === ACTION_NEXT) {
+      const next = supervisor().actionNext(agentId);
+      if (next.kind === 'none') {
+        return text(
+          next.held.length > 0
+            ? `Nothing to do now: ${next.held.join(' and ')} ${next.held.length === 1 ? 'is' : 'are'} on hold. End your turn.`
+            : 'Nothing left: every Action given to you is closed. Say what you did, then end your turn.',
+        );
+      }
+      const { item, group, again } = next;
+      return text(
+        `${again ? 'Still active' : 'Now active'}: #${item.number} ${item.name} (group ${group}, priority ${item.priority}).\n\n` +
+          `${item.description || 'No description: the name is the whole of it.'}\n\n` +
+          `When it is done, call action_close with number ${item.number} and what you did.`,
+      );
+    }
+    if (name === ACTION_CLOSE) {
+      const { item, group, left } = supervisor().actionClose(agentId, args['number'], args['summary']);
+      return text(
+        `Closed #${item.number}. ${left > 0 ? `${group} has ${left} left: call action_next for the next one.` : `${group} is done.`}`,
       );
     }
     return text(`No tool called ${name}.`, true);

@@ -131,6 +131,8 @@ class MessageStream implements AsyncIterable<SDKUserMessage> {
  */
 export const HELPER_TOOLS = ['mcp__conductor__start_helper', 'mcp__conductor__list_helpers'];
 export const HAND_OFF_TOOLS = ['mcp__conductor__hand_off'];
+/** Amendment 224: an agent with Actions to do. */
+export const ACTION_TOOLS = ['mcp__conductor__action_next', 'mcp__conductor__action_close'];
 
 export function helperTools(
   agentId: string,
@@ -146,7 +148,11 @@ export function helperTools(
         ...(token ? { headers: { authorization: `Bearer ${token}` } } : {}),
       },
     },
-    allowed: [...((access.helperCap ?? 0) > 0 ? HELPER_TOOLS : []), ...(access.handOff ? HAND_OFF_TOOLS : [])],
+    allowed: [
+      ...((access.helperCap ?? 0) > 0 ? HELPER_TOOLS : []),
+      ...(access.handOff ? HAND_OFF_TOOLS : []),
+      ...(access.actions ? ACTION_TOOLS : []),
+    ],
   };
 }
 
@@ -203,8 +209,8 @@ export class ClaudeBackend implements AgentBackend {
   // ── options ───────────────────────────────────────────────────────────────
 
   #buildOptions(resume: string | null): Options {
-    const { autonomy, worktreePath, model, extraDirs, helperCap, handOff, systemPrompt, skills } = this.#scope;
-    const tools = helperCap || handOff ? helperTools(this.#scope.agentId, { helperCap, handOff }) : null;
+    const { autonomy, worktreePath, model, extraDirs, helperCap, handOff, actions, systemPrompt, skills } = this.#scope;
+    const tools = helperCap || handOff || actions ? helperTools(this.#scope.agentId, { helperCap, handOff, actions }) : null;
 
     return {
       cwd: worktreePath,

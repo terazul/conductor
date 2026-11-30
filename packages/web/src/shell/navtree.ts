@@ -46,7 +46,8 @@
  * Pure: no DOM, no React, no storage. shell/verify.ts runs these under Node.
  */
 
-import type { Agent, AgentStatus, Alert, Job, PendingRequest, Project } from '@conductor/shared';
+import type { ActionGroupStatus, Agent, AgentStatus, Alert, Job, PendingRequest, Project } from '@conductor/shared';
+import { groupsOf, progress } from '../actions/actions.js';
 import { agentTabs } from '../agent/tabs.js';
 import { nestHelpers } from '../fleet/nest.js';
 import { requestTitle } from '../attention/describe.js';
@@ -154,6 +155,15 @@ export interface NavFolder {
   root: string;
 }
 
+/** One of a project's Action groups (Amendment 224), as its Actions section lists it. */
+export interface NavActionGroup {
+  id: string;
+  name: string;
+  status: ActionGroupStatus;
+  /** "3/7 closed", or "empty". */
+  progress: string;
+}
+
 export interface NavProject {
   id: string;
   name: string;
@@ -164,6 +174,8 @@ export interface NavProject {
   jobs: NavJob[];
   needsRows: NavNeed[];
   folders: NavFolder[];
+  /** Its Action groups, sorted by name (Amendment 224). */
+  actions: NavActionGroup[];
   /** Its headline, the Fleet card's own (`headlineTags`, Amendment 194). */
   tags: HeadTag[];
 }
@@ -201,7 +213,7 @@ const byLabel = (a: { label: string }, b: { label: string }): number => labelOrd
  * you haven't ticked read (lib/replies.ts, Amendment 193); their rows say so.
  */
 export function navTree(
-  projects: Pick<Project, 'id' | 'name' | 'path' | 'extraDirs'>[],
+  projects: (Pick<Project, 'id' | 'name' | 'path' | 'extraDirs'> & Partial<Pick<Project, 'actions'>>)[],
   agents: Agent[],
   pending: PendingRequest[],
   alerts: Alert[],
@@ -273,6 +285,7 @@ export function navTree(
       })),
       needsRows: [...requests, ...stopped],
       folders: projectFolders(p),
+      actions: groupsOf(p).map((g) => ({ id: g.id, name: g.name, status: g.status, progress: progress(g) })),
       tags: tagsOf((a) => a.projectId === p.id, (r) => r.projectId === p.id, groups.flatMap(unseenOf)),
     };
   });
@@ -435,7 +448,7 @@ export function navDrop(
 
 // ── which nodes are open ────────────────────────────────────────────────────
 
-export type NavPart = 'agents' | 'needs' | 'files';
+export type NavPart = 'agents' | 'needs' | 'actions' | 'files';
 
 /** A project's node id, or one of its submenus'. */
 export function navId(projectId: string, part?: NavPart): string {

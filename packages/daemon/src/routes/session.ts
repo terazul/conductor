@@ -68,6 +68,21 @@ import {
 import { deleteNote, deleteRule, getNote, getRule, insertNote, rulesForProject, setProjectColor, setProjectMonthlyBudget, setProjectTestCommand, updateNote } from '../session/store.js';
 import { monthlyBudgetProblem } from '../daily.js';
 import { describeRule } from '../session/rules.js';
+import {
+  ActionError,
+  addActionGroup,
+  addActionItem,
+  assignActions,
+  deleteActionGroup,
+  deleteActionItem,
+  getActionGroup,
+  getActionItem,
+  orderActionItems,
+  reopenActionItem,
+  unassignActions,
+  updateActionGroup,
+  updateActionItem,
+} from '../session/actions.js';
 import { LaunchBranchError } from '../workspace/worktree.js';
 import { STACKS_KEY, stacksLimit } from '../slots.js';
 import { recoverFinishes } from '../session/finish.js';
@@ -732,6 +747,149 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
     deleteNote(db, note.id);
     return { project: sendProject(note.projectId) };
   });
+
+  // ── Actions (Amendment 224) ───────────────────────────────────────────────
+  /*
+   * A project's groups of things to do, and the agent each is given to. The rules are in
+   * session/actions.ts, which refuses with an ActionError carrying the status answered here. Every
+   * change answers with the project and sends it to every tab, as a note's does.
+   */
+  const acting = async <T,>(reply: FastifyReply, projectId: string, run: () => T): Promise<T | FastifyReply> => {
+    if (!getProject(db, projectId)) return fail(reply, 404, 'no such project');
+    try {
+      return run();
+    } catch (err) {
+      if (err instanceof ActionError) return fail(reply, err.status, err.message);
+      throw err;
+    }
+  };
+  /** The group or item named in the path, only when it is this project's. */
+  const groupIn = (projectId: string, groupId: string) => {
+    const g = getActionGroup(db, groupId);
+    if (!g || g.projectId !== projectId) throw new ActionError('no such group', 404);
+    return g;
+  };
+  const itemIn = (projectId: string, itemId: string) => {
+    const i = getActionItem(db, itemId);
+    if (!i || i.projectId !== projectId) throw new ActionError('no such action', 404);
+    return i;
+  };
+  /** Told only while it works: the change is in its next action_next or action_close otherwise. */
+  const stop = (agents: readonly string[], why: string) => {
+    if (agents.length > 0) sup.tellActions(agents, `${why} Stop working on it; call action_next for what is left, if anything.`);
+  };
+  type Pid = { Params: { projectId: string } };
+  type Gid = { Params: { projectId: string; groupId: string } };
+  type Iid = { Params: { projectId: string; itemId: string } };
+
+  app.post<Pid>('/api/projects/:projectId/actions/groups', async (req, reply) =>
+    acting(reply, req.params.projectId, () => {
+      const group = addActionGroup(db, req.params.projectId, ((req.body ?? {}) as { name?: unknown }).name);
+      return reply.code(201).send({ group, project: sendProject(req.params.projectId) });
+    }),
+  );
+  app.patch<Gid>('/api/projects/:projectId/actions/groups/:groupId', async (req, reply) =>
+    acting(reply, req.params.projectId, () => {
+      const was = groupIn(req.params.projectId, req.params.groupId);
+      const group = updateActionGroup(db, was.id, (req.body ?? {}) as { name?: unknown; held?: unknown });
+      if (group.held && !was.held) {
+        stop(group.items.filter((i) => i.status === 'active' && i.agentId).map((i) => i.agentId!), `The user put the Action group ${group.name} on hold.`);
+      }
+      return { group, project: sendProject(req.params.projectId) };
+    }),
+  );
+  app.delete<Gid>('/api/projects/:projectId/actions/groups/:groupId', async (req, reply) =>
+    acting(reply, req.params.projectId, () => {
+      const g = groupIn(req.params.projectId, req.params.groupId);
+      stop(deleteActionGroup(db, g.id), `The user deleted the Action group ${g.name}.`);
+      return { project: sendProject(req.params.projectId) };
+    }),
+  );
+  app.put<Gid>('/api/projects/:projectId/actions/groups/:groupId/order', async (req, reply) =>
+    acting(reply, req.params.projectId, () => {
+      const g = groupIn(req.params.projectId, req.params.groupId);
+      const group = orderActionItems(db, g.id, ((req.body ?? {}) as { itemIds?: unknown }).itemIds);
+      return { group, project: sendProject(req.params.projectId) };
+    }),
+  );
+  app.post<Gid>('/api/projects/:projectId/actions/groups/:groupId/items', async (req, reply) =>
+    acting(reply, req.params.projectId, () => {
+      const g = groupIn(req.params.projectId, req.params.groupId);
+      const item = addActionItem(db, g.id, (req.body ?? {}) as { name?: unknown; description?: unknown; priority?: unknown });
+      return reply.code(201).send({ item, project: sendProject(req.params.projectId) });
+    }),
+  );
+  app.patch<Iid>('/api/projects/:projectId/actions/items/:itemId', async (req, reply) =>
+    acting(reply, req.params.projectId, () => {
+      const was = itemIn(req.params.projectId, req.params.itemId);
+      const { item, stopped } = updateActionItem(db, was.id, (req.body ?? {}) as Record<string, unknown>);
+      if (stopped) stop([stopped], `The user put #${item.number} ${item.name} on hold.`);
+      return { item, project: sendProject(req.params.projectId) };
+    }),
+  );
+  app.delete<Iid>('/api/projects/:projectId/actions/items/:itemId', async (req, reply) =>
+    acting(reply, req.params.projectId, () => {
+      const i = itemIn(req.params.projectId, req.params.itemId);
+      const was = deleteActionItem(db, i.id);
+      if (was) stop([was], `The user deleted #${i.number} ${i.name}.`);
+      return { project: sendProject(req.params.projectId) };
+    }),
+  );
+  app.post<Iid>('/api/projects/:projectId/actions/items/:itemId/reopen', async (req, reply) =>
+    acting(reply, req.params.projectId, () => {
+      const i = itemIn(req.params.projectId, req.params.itemId);
+      const item = reopenActionItem(db, i.id);
+      // Its group's agent takes it back: told so, as when the group was given (Amendment 224).
+      if (item.agentId) give(item.agentId, `The user reopened #${item.number} ${item.name}, which you closed. Call action_next to work on it again.`);
+      return { item, project: sendProject(req.params.projectId) };
+    }),
+  );
+  /** Sent now, or when its turn ends; refused only where a message would be (its folder gone). */
+  const give = (agentId: string, text: string): { told: 'sent' | 'when done' | 'not told'; detail?: string } => {
+    try {
+      return { told: sup.giveActions(agentId, text) };
+    } catch (err) {
+      return { told: 'not told', detail: err instanceof Error ? err.message : String(err) };
+    }
+  };
+  app.post<Pid>('/api/projects/:projectId/actions/assign', async (req, reply) =>
+    acting(reply, req.params.projectId, () => {
+      const body = (req.body ?? {}) as { agentId?: unknown; groupId?: unknown; itemId?: unknown };
+      const agent = typeof body.agentId === 'string' ? getAgent(db, body.agentId) : undefined;
+      if (!agent || agent.projectId !== req.params.projectId) throw new ActionError('an Action is given to an agent of its own project');
+      if (agent.status === 'stopped') throw new ActionError(`${agent.role} was stopped: it cannot take work`, 409);
+      if ((typeof body.groupId === 'string') === (typeof body.itemId === 'string')) throw new ActionError('send groupId or itemId, one of them');
+      let text: string;
+      if (typeof body.groupId === 'string') {
+        const g = groupIn(req.params.projectId, body.groupId);
+        assignActions(db, agent.id, { groupId: g.id });
+        const open = getActionGroup(db, g.id)!.items.filter((i) => i.agentId === agent.id && i.status !== 'closed').length;
+        text =
+          `The user gave you the Action group "${g.name}" (${open} to do), in this project's Actions. Work through it in ` +
+          'order: call action_next for the first, do it, then call action_close with its # and what you did. Repeat until ' +
+          'action_next says there is nothing left.';
+      } else {
+        const i = itemIn(req.params.projectId, body.itemId as string);
+        assignActions(db, agent.id, { itemId: i.id });
+        text = `The user gave you an Action: #${i.number} ${i.name}. Call action_next for what it asks, do it, then call action_close with number ${i.number} and what you did.`;
+      }
+      return { ...give(agent.id, text), project: sendProject(req.params.projectId) };
+    }),
+  );
+  app.post<Pid>('/api/projects/:projectId/actions/unassign', async (req, reply) =>
+    acting(reply, req.params.projectId, () => {
+      const body = (req.body ?? {}) as { groupId?: unknown; itemId?: unknown };
+      if ((typeof body.groupId === 'string') === (typeof body.itemId === 'string')) throw new ActionError('send groupId or itemId, one of them');
+      if (typeof body.groupId === 'string') {
+        const g = groupIn(req.params.projectId, body.groupId);
+        stop(unassignActions(db, { groupId: g.id }), `The user took the Action group ${g.name} back from you.`);
+      } else {
+        const i = itemIn(req.params.projectId, body.itemId as string);
+        stop(unassignActions(db, { itemId: i.id }), `The user took #${i.number} ${i.name} back from you.`);
+      }
+      return { project: sendProject(req.params.projectId) };
+    }),
+  );
 
   /**
    * A project's "allow always" rules, with who asked and where Claude Code keeps its own

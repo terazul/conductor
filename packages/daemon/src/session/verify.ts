@@ -3706,6 +3706,114 @@ async function main(): Promise<void> {
     for (const r of openRequests(db)) if (['agt_shell', 'agt_mcp', 'agt_asks', 'agt_codex'].includes(r.agentId)) await send('POST', `/api/requests/${r.id}/decide`, { decision: { type: 'deny', message: 'verify' } });
   }
 
+  console.log('\n17k · Actions: groups of things to do, given to an agent (Amendment 224)');
+  {
+    job('job_act', null);
+    fixture('agt_act', 'job_act', { status: 'done' });
+    fixture('agt_act2', 'job_act', { status: 'done' });
+    const acts = `/api/projects/${pid}/actions`;
+    type Reply = { project?: Project; detail?: string; error?: string; told?: string };
+    const groups = async () => (await get<{ projects: Project[] }>('/api/projects')).body.projects.find((p) => p.id === pid)?.actions ?? [];
+
+    const made = await send<Reply>('POST', `${acts}/groups`, { name: '  Release  2.1 ' });
+    const g = made.body.project?.actions?.find((x) => x.name === 'Release 2.1');
+    check('a group is made, its name on one line, with no items, New', made.status === 201 && g !== undefined && g.items.length === 0 && g.status === 'new', JSON.stringify(made.body));
+    check('a second of the same name, any case, is refused', (await send('POST', `${acts}/groups`, { name: 'release 2.1' })).status === 409);
+    check('a group needs a name', (await send('POST', `${acts}/groups`, { name: '  ' })).status === 400);
+    await send('POST', `${acts}/groups`, { name: 'Auth rewrite' });
+    check('groups are sorted by name', (await groups()).map((x) => x.name).join() === 'Auth rewrite,Release 2.1');
+
+    const add = (name: string, extra: Record<string, unknown> = {}) => send<Reply>('POST', `${acts}/groups/${g!.id}/items`, { name, ...extra });
+    const a1 = await add('Write the changelog', { description: 'Every merged PR since 2.0.', priority: 2 });
+    await add('Tag the release');
+    await add('Announce it', { priority: 5 });
+    let items = (await groups()).find((x) => x.id === g!.id)!.items;
+    check('items are added in order, numbered, New, priority 3 unless said', a1.status === 201 && items.map((i) => `${i.name}:${i.status}:${i.priority}`).join('|') === 'Write the changelog:new:2|Tag the release:new:3|Announce it:new:5', JSON.stringify(items));
+    check('their numbers are the project\'s, one up each', items[1]!.number === items[0]!.number + 1 && items[2]!.number === items[0]!.number + 2);
+    check('a priority outside 1 to 5 is refused', (await add('x', { priority: 0 })).status === 400 && (await add('x', { priority: 6 })).status === 400);
+
+    const reordered = await send<Reply>('PUT', `${acts}/groups/${g!.id}/order`, { itemIds: [items[2]!.id, items[0]!.id, items[1]!.id] });
+    items = reordered.body.project!.actions!.find((x) => x.id === g!.id)!.items;
+    check('reordered: the order you gave', items.map((i) => i.name).join() === 'Announce it,Write the changelog,Tag the release');
+    check('an order missing one is refused', (await send('PUT', `${acts}/groups/${g!.id}/order`, { itemIds: [items[0]!.id] })).status === 400);
+    await send('PUT', `${acts}/groups/${g!.id}/order`, { itemIds: [items[1]!.id, items[2]!.id, items[0]!.id] });
+
+    const given = await send<Reply>('POST', `${acts}/assign`, { agentId: 'agt_act', groupId: g!.id });
+    const after = given.body.project!.actions!.find((x) => x.id === g!.id)!;
+    check('given to an agent: the group is its, and its new items Assigned to it', given.status === 200 && after.agentId === 'agt_act' && after.items.every((i) => i.status === 'assigned' && i.agentId === 'agt_act'), JSON.stringify(after));
+    check('an agent that cannot take a message now is told when its turn ends', given.body.told === 'when done' && listScheduled(db).some((m) => m.agentId === 'agt_act' && m.trigger === 'done' && /action_next/.test(m.text)), given.body.told);
+    check('one agent per group: another is refused', (await send('POST', `${acts}/assign`, { agentId: 'agt_act2', groupId: g!.id })).status === 409);
+    check('an agent that is not the project\'s is refused', (await send('POST', `${acts}/assign`, { agentId: 'agt_nope', groupId: g!.id })).status === 400);
+    check('it gets action_next and action_close; one with none does not', sup.toolAccess('agt_act').actions === true && !sup.toolAccess('agt_act2').actions && toolsFor({ actions: true }).map((t) => t.name).join() === 'action_next,action_close' && toolsFor({}).length === 0);
+    const late = await add('Update the docs');
+    check('an item added to a given group is Assigned to its agent at once', late.body.project!.actions!.find((x) => x.id === g!.id)!.items.at(-1)?.status === 'assigned');
+
+    const first = callTool('agt_act', 'action_next', {});
+    let now = (await groups()).find((x) => x.id === g!.id)!;
+    check('action_next gives the first in order, made Active, and the group is Active', /Now active: #\d+ Write the changelog/.test(first.content[0]!.text) && /Every merged PR/.test(first.content[0]!.text) && now.items[0]!.status === 'active' && now.status === 'active', first.content[0]!.text);
+    check('called again before closing, it gives the same one', /Still active: #\d+ Write the changelog/.test(callTool('agt_act', 'action_next', {}).content[0]!.text));
+    check('an Active one can no longer be edited', (await send('PATCH', `${acts}/items/${now.items[0]!.id}`, { name: 'renamed' })).status === 409);
+    check('a New or Assigned one can', (await send('PATCH', `${acts}/items/${now.items[1]!.id}`, { description: 'git tag v2.1', priority: 1 })).status === 200);
+    check('only its agent closes it', callTool('agt_act2', 'action_close', { number: now.items[0]!.number, summary: 'x' }).isError === true);
+    check('and a close needs a summary', callTool('agt_act', 'action_close', { number: now.items[0]!.number, summary: ' ' }).isError === true);
+    const closed = callTool('agt_act', 'action_close', { number: now.items[0]!.number, summary: 'Wrote CHANGELOG.md.' });
+    now = (await groups()).find((x) => x.id === g!.id)!;
+    check('action_close closes it, keeps the summary, and says what is left', !closed.isError && /3 left/.test(closed.content[0]!.text) && now.items[0]!.status === 'closed' && now.items[0]!.closeSummary === 'Wrote CHANGELOG.md.', closed.content[0]!.text);
+    check('with none active, the group reads New again', now.status === 'new');
+
+    // Hold: the item, then the group.
+    await send('PATCH', `${acts}/items/${now.items[1]!.id}`, { held: true });
+    check('a held item is passed by: the next is the one after it', /Now active: #\d+ Announce it/.test(callTool('agt_act', 'action_next', {}).content[0]!.text));
+    now = (await groups()).find((x) => x.id === g!.id)!;
+    await send('PATCH', `${acts}/items/${now.items[2]!.id}`, { held: true });
+    check('an active item put on Hold cannot be closed by its agent', callTool('agt_act', 'action_close', { number: now.items[2]!.number, summary: 'done' }).isError === true);
+    await send('PATCH', `${acts}/items/${now.items[2]!.id}`, { held: false });
+    now = (await groups()).find((x) => x.id === g!.id)!;
+    check('off Hold, an active one comes back Assigned, and a held one back to what it was', now.items[2]!.status === 'assigned' && now.items[1]!.status === 'hold');
+    await send('PATCH', `${acts}/items/${now.items[1]!.id}`, { held: false });
+    await send('PATCH', `${acts}/groups/${g!.id}`, { held: true });
+    now = (await groups()).find((x) => x.id === g!.id)!;
+    check('a held group reads Hold, and action_next gives nothing from it', now.status === 'hold' && /on hold/.test(callTool('agt_act', 'action_next', {}).content[0]!.text));
+    await send('PATCH', `${acts}/groups/${g!.id}`, { held: false });
+
+    // Work it through to Done.
+    for (let n = 0; n < 5; n++) {
+      const next = callTool('agt_act', 'action_next', {}).content[0]!.text;
+      const m = /active: #(\d+)/.exec(next);
+      if (!m) break;
+      callTool('agt_act', 'action_close', { number: Number(m[1]), summary: 'done' });
+    }
+    now = (await groups()).find((x) => x.id === g!.id)!;
+    check('every item closed: the group is Done, and action_next says nothing is left', now.status === 'done' && /Nothing left/.test(callTool('agt_act', 'action_next', {}).content[0]!.text), now.status);
+
+    const reopened = await send<Reply>('POST', `${acts}/items/${now.items[0]!.id}/reopen`, {});
+    now = reopened.body.project!.actions!.find((x) => x.id === g!.id)!;
+    check('reopened: back to its group\'s agent, Assigned, its summary gone, and the group no longer Done', now.items[0]!.status === 'assigned' && !now.items[0]!.closeSummary && now.status === 'new');
+    check('only a closed one is reopened', (await send('POST', `${acts}/items/${now.items[0]!.id}/reopen`, {})).status === 409);
+
+    // One item alone to another agent, then taken back.
+    const auth = (await groups()).find((x) => x.name === 'Auth rewrite')!;
+    const solo = (await send<Reply>('POST', `${acts}/groups/${auth.id}/items`, { name: 'Rotate the keys' })).body.project!.actions!.find((x) => x.id === auth.id)!.items[0]!;
+    const soloGiven = await send<Reply>('POST', `${acts}/assign`, { agentId: 'agt_act2', itemId: solo.id });
+    check('one item can be given alone', soloGiven.status === 200 && (await groups()).find((x) => x.id === auth.id)!.items[0]!.agentId === 'agt_act2' && sup.toolAccess('agt_act2').actions === true);
+    await send('POST', `${acts}/unassign`, { itemId: solo.id });
+    check('and taken back, New again', (await groups()).find((x) => x.id === auth.id)!.items[0]!.status === 'new' && !sup.toolAccess('agt_act2').actions);
+    await send('POST', `${acts}/unassign`, { groupId: g!.id });
+    now = (await groups()).find((x) => x.id === g!.id)!;
+    check('a group taken back: no agent, its open items New', !now.agentId && now.items.filter((i) => i.status !== 'closed').every((i) => i.status === 'new' && !i.agentId));
+
+    const numbered = now.items.map((i) => i.number);
+    await send('DELETE', `${acts}/items/${now.items[0]!.id}`);
+    const fresh = (await add('One more')).body.project!.actions!.find((x) => x.id === g!.id)!.items.at(-1)!;
+    check('a deleted item\'s number is never given again', !numbered.includes(fresh.number) && fresh.number > Math.max(...numbered));
+    check('another project\'s path cannot reach it', (await send('PATCH', `/api/projects/proj_never/actions/items/${fresh.id}`, { held: true })).status === 404);
+    await send('DELETE', `${acts}/groups/${g!.id}`);
+    await send('DELETE', `${acts}/groups/${auth.id}`);
+    check('a project with none left carries no actions field, as before', !('actions' in getProject(db, pid)!));
+    check('a deleted group takes its items with it', (await groups()).length === 0 && (db.prepare('SELECT COUNT(*) AS n FROM action_items WHERE project_id = ?').get(pid) as { n: number }).n === 0);
+    for (const m of listScheduled(db)) if (m.agentId === 'agt_act' || m.agentId === 'agt_act2') deleteScheduled(db, m.id);
+  }
+
   console.log("\n17j · a persona's system prompt and skills reach the SDK, on every run (Amendment 68)");
   {
     sdk.query = fakeQuery as typeof sdk.query;
