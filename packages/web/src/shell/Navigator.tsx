@@ -870,36 +870,7 @@ function ProjectNode({
 
       {shown && (
         <div className="sh-nav-subs">
-          <Submenu project={project} part="agents" open={open} title="Agents" count={project.agents.length}>
-            {project.agents.length === 0 && <span className="sh-nav-none">no agents yet</span>}
-            {project.jobs.map((j) => (
-              <JobGroup key={j.id} project={project} job={j} open={open} agentId={agentId} />
-            ))}
-          </Submenu>
-
-          <Submenu
-            project={project}
-            part="needs"
-            open={open}
-            title="Needs you"
-            count={needs > 0 ? needs : null}
-            lit={needs > 0}
-          >
-            {project.needsRows.length === 0 && <span className="sh-nav-none">nothing waits on you</span>}
-            {project.needsRows.map((n) => (
-              <button
-                key={n.key}
-                type="button"
-                className="sh-nav-row"
-                onClick={() => navigate(SCREEN.attention, n.params)}
-                title={n.label}
-              >
-                <span className="sh-nav-label">{n.label}</span>
-              </button>
-            ))}
-          </Submenu>
-
-          {/* Its Action groups, sorted by name, each opening the Actions screen on it (Amendment 224). */}
+          {/* The sections in alphabetical order: Actions, Agents, Files, Needs you. Its Action groups, sorted by name, each opening the Actions screen on it (Amendment 224). */}
           <Submenu project={project} part="actions" open={open} title="Actions" count={project.actions.length}>
             <button
               type="button"
@@ -923,9 +894,38 @@ function ProjectNode({
             ))}
           </Submenu>
 
+          <Submenu project={project} part="agents" open={open} title="Agents" count={project.agents.length}>
+            {project.agents.length === 0 && <span className="sh-nav-none">no agents yet</span>}
+            {project.jobs.map((j) => (
+              <JobGroup key={j.id} project={project} job={j} open={open} agentId={agentId} />
+            ))}
+          </Submenu>
+
           <Submenu project={project} part="files" open={open} title="Files" count={project.folders.length}>
             {project.folders.map((f) => (
               <FolderNode key={f.dir} project={project} folder={f} open={open} />
+            ))}
+          </Submenu>
+
+          <Submenu
+            project={project}
+            part="needs"
+            open={open}
+            title="Needs you"
+            count={needs > 0 ? needs : null}
+            lit={needs > 0}
+          >
+            {project.needsRows.length === 0 && <span className="sh-nav-none">nothing waits on you</span>}
+            {project.needsRows.map((n) => (
+              <button
+                key={n.key}
+                type="button"
+                className="sh-nav-row"
+                onClick={() => navigate(SCREEN.attention, n.params)}
+                title={n.label}
+              >
+                <span className="sh-nav-label">{n.label}</span>
+              </button>
             ))}
           </Submenu>
         </div>

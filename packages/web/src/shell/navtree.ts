@@ -448,7 +448,7 @@ export function navDrop(
 
 // ── which nodes are open ────────────────────────────────────────────────────
 
-export type NavPart = 'agents' | 'needs' | 'actions' | 'files';
+export type NavPart = 'actions' | 'agents' | 'files' | 'needs';
 
 /** A project's node id, or one of its submenus'. */
 export function navId(projectId: string, part?: NavPart): string {
