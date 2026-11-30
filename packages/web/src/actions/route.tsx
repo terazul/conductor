@@ -3,8 +3,10 @@
  *
  *   order 25 · hotkey 3: between Project and Agent on the top bar (Amendment 225). Registered by main.tsx's `./＊/route.tsx` glob, like every screen.
  *
- * `#actions?projectId=…&groupId=…`: the project, else the one last opened, else the first; the group,
- * else the first by name. The navigator's Actions section opens it on a group.
+ * The projects ticked in the header, or All (Action #4), each with its groups by name under its name and
+ * colour bar. `#actions?projectId=…&groupId=…&itemId=…`, the navigator's link, shows that project too
+ * (alone, unless it was shown already) and opens the group, else the first shown. A new group goes to the
+ * project chosen beside its name: the only one shown, until you choose another.
  *
  * Left, the groups by name, each with its status and how many are closed. Right, the group: rename,
  * give it to an agent or take it back, Hold, delete; then its items in the order an agent works them,
@@ -12,15 +14,35 @@
  * Closed; you can hold it, give it alone to an agent, delete it, and reopen a closed one.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ActionGroup, ActionItem, Agent, Project } from '@conductor/shared';
 import { ACTION_DESCRIPTION_MAX, ACTION_NAME_MAX } from '@conductor/shared';
 import type { ScreenDef } from '../lib/screens.js';
 import { useAgents, useProjects } from '../lib/store.js';
 import { useRoute } from '../shell/Navigator.js';
-import { openActions, recall } from '../shell/nav.js';
+import { openActions, openProject } from '../shell/nav.js';
+import { projClass, projectColors } from '../lib/projectColor.js';
+import { Chevron } from '../shell/ui.js';
 import { useCommand, type CommandHandle } from '../agent/endpoints.js';
-import { GROUP_STATUS, ITEM_STATUS, PRIORITIES, agentName, assignable, canEdit, dropOrder, groupsOf, holdMove, progress, toldWords } from './actions.js';
+import {
+  GROUP_STATUS,
+  ITEM_STATUS,
+  PRIORITIES,
+  addTarget,
+  agentName,
+  assignable,
+  canEdit,
+  dropOrder,
+  groupsOf,
+  holdMove,
+  pickLabel,
+  pickWith,
+  pickedProjects,
+  progress,
+  togglePick,
+  toldWords,
+  type ProjectPick,
+} from './actions.js';
 import {
   addGroup,
   addItem,
@@ -386,28 +408,68 @@ function GroupPane({ project, group, agents, itemId }: { project: Project; group
   );
 }
 
+/** The projects last shown, so leaving the screen and coming back keeps them until the page reloads (as Notes' filters). */
+let kept: ProjectPick = 'all';
+
+/** Tick the projects to show, or All: a button that opens a checklist. */
+function ProjectPicker({ projects, pick, onPick }: { projects: Project[]; pick: ProjectPick; onPick: (next: ProjectPick) => void }) {
+  const ids = projects.map((p) => p.id);
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="ac-projects" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="ac-pick" title="Whose Actions to show: tick one or more, or All">
+        {pickLabel(projects, pick)} <Chevron open={open} />
+      </summary>
+      <div className="ac-projects-list" role="group" aria-label="projects">
+        <label className="ac-check">
+          <input type="checkbox" checked={pick === 'all'} onChange={() => onPick(pick === 'all' ? [] : 'all')} />
+          <b>All</b>
+        </label>
+        {projects.map((p) => (
+          <label key={p.id} className="ac-check">
+            <input type="checkbox" checked={pick === 'all' || pick.includes(p.id)} onChange={() => onPick(togglePick(pick, p.id, ids))} />
+            {p.name}
+            <span className="ac-quiet">{p.actions?.length ? `${p.actions.length} group${p.actions.length === 1 ? '' : 's'}` : ''}</span>
+          </label>
+        ))}
+      </div>
+    </details>
+  );
+}
+
 function Actions() {
   const projects = useProjects();
   const agents = useAgents();
   const route = useRoute();
   const cmd = useCommand();
   const [name, setName] = useState('');
+  const [target, setTarget] = useState<string | null>(null);
   const wanted = route.id === 'actions' ? route.params['projectId'] : undefined;
-  const project =
-    projects.find((p) => p.id === wanted) ?? projects.find((p) => p.id === recall().projectId) ?? projects[0];
-  const groups = groupsOf(project);
+  // A link to a project's Actions shows it, alongside what is shown if it is there already (Action #4).
+  const [pick, setPickState] = useState<ProjectPick>(() => (kept = pickWith(kept, wanted)));
+  const setPick = (next: ProjectPick) => setPickState((kept = next));
+  useEffect(() => {
+    setPickState((was) => (kept = pickWith(was, wanted)));
+  }, [wanted]);
+  const colors = useMemo(() => projectColors(projects), [projects]);
+  const shown = pickedProjects(projects, pick);
   const groupId = route.id === 'actions' ? route.params['groupId'] : undefined;
   const itemId = route.id === 'actions' ? route.params['itemId'] : undefined;
-  const group = groups.find((g) => g.id === groupId) ?? groups[0];
-  const givable = project ? assignable(agents, project.id) : [];
+  const all = shown.flatMap((p) => groupsOf(p).map((g) => ({ project: p, group: g })));
+  const here = all.find((x) => x.group.id === groupId) ?? all[0];
+  const givable = here ? assignable(agents, here.project.id) : [];
+  const to = addTarget(projects, shown, target);
 
   const add = () => {
-    if (!project || !name.trim()) return;
+    const groupName = name.trim();
+    if (!to || !groupName) return;
     void cmd.run('Adding the group', async () => {
-      const made = await addGroup(project.id, name.trim());
+      const made = await addGroup(to, groupName);
       setName('');
-      const g = made.project.actions?.find((x) => x.name.toLowerCase() === name.trim().toLowerCase());
-      if (g) openActions(project.id, g.id);
+      // Added to a project not shown: it is shown now, with the rest.
+      if (pick !== 'all' && !pick.includes(to)) setPick(togglePick(pick, to, projects.map((p) => p.id)));
+      const g = made.project.actions?.find((x) => x.name.toLowerCase() === groupName.toLowerCase());
+      if (g) openActions(to, g.id);
     });
   };
 
@@ -417,13 +479,16 @@ function Actions() {
         <span className="ui-crumb">
           <b>actions</b>
         </span>
+        <ProjectPicker projects={projects} pick={pick} onPick={setPick} />
+        <span className="ac-quiet">add a group to</span>
         <select
           className="ac-pick"
-          aria-label="project"
-          title="Whose Actions"
-          value={project?.id ?? ''}
-          onChange={(e) => openActions(e.target.value)}
+          aria-label="project for the new group"
+          title="The project the new group goes to"
+          value={to ?? ''}
+          onChange={(e) => setTarget(e.target.value || null)}
         >
+          <option value="">choose a project…</option>
           {projects.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
@@ -436,41 +501,65 @@ function Actions() {
           placeholder="new group"
           maxLength={ACTION_NAME_MAX}
           value={name}
-          disabled={!project}
+          disabled={projects.length === 0}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter') add();
           }}
         />
-        <button type="button" className="ac-btn" disabled={!project || cmd.busy || !name.trim()} onClick={add}>
+        <button
+          type="button"
+          className="ac-btn"
+          disabled={!to || cmd.busy || !name.trim()}
+          title={to ? 'Add the group' : 'Choose the project it goes to first'}
+          onClick={add}
+        >
           add group
         </button>
         <Notice cmd={cmd} />
       </div>
 
-      {!project ? (
+      {projects.length === 0 ? (
         <p className="ac-empty">No projects yet. Add one on Fleet.</p>
+      ) : shown.length === 0 ? (
+        <p className="ac-empty">No project ticked. Tick one or more above, or All.</p>
       ) : (
         <div className="ac-body">
-          <ul className="ac-groups">
-            {groups.length === 0 && <li className="ac-empty">No groups yet. Name one above.</li>}
-            {groups.map((g) => (
-              <li key={g.id}>
-                <button
-                  type="button"
-                  className={`ac-group${g.id === group?.id ? ' is-here' : ''}`}
-                  aria-current={g.id === group?.id}
-                  onClick={() => openActions(project.id, g.id)}
-                >
-                  <span className="ac-group-name">{g.name}</span>
-                  <span className={`ac-status is-${g.status}`}>{GROUP_STATUS[g.status]}</span>
-                  <span className="ac-quiet">{progress(g)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <div className="ac-groups">
+            {shown.map((p) => {
+              const groups = groupsOf(p);
+              return (
+                <section key={p.id} className={`ac-proj ${projClass(colors.get(p.id))}`}>
+                  <button type="button" className="ac-phead" title={`Open ${p.name}`} onClick={() => openProject(p.id)}>
+                    <b>{p.name}</b>
+                    <span className="ac-quiet">{groups.length === 0 ? 'no groups' : `${groups.length} group${groups.length === 1 ? '' : 's'}`}</span>
+                  </button>
+                  <ul>
+                    {groups.map((g) => (
+                      <li key={g.id}>
+                        <button
+                          type="button"
+                          className={`ac-group${g.id === here?.group.id ? ' is-here' : ''}`}
+                          aria-current={g.id === here?.group.id}
+                          onClick={() => openActions(p.id, g.id)}
+                        >
+                          <span className="ac-group-name">{g.name}</span>
+                          <span className={`ac-status is-${g.status}`}>{GROUP_STATUS[g.status]}</span>
+                          <span className="ac-quiet">{progress(g)}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              );
+            })}
+          </div>
           {/* Keyed by the item too, so a link to another item of the same group opens that one. */}
-          {group && <GroupPane key={`${group.id}:${itemId ?? ''}`} project={project} group={group} agents={givable} itemId={itemId} />}
+          {here ? (
+            <GroupPane key={`${here.group.id}:${itemId ?? ''}`} project={here.project} group={here.group} agents={givable} itemId={itemId} />
+          ) : (
+            <p className="ac-empty">No groups yet in {shown.length === 1 ? shown[0]!.name : 'these projects'}. Choose a project and name one above.</p>
+          )}
         </div>
       )}
     </div>

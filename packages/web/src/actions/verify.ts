@@ -11,7 +11,7 @@
 import { readFileSync } from 'node:fs';
 import type { ActionGroup, ActionItem, Agent } from '@conductor/shared';
 import { actionGroupStatus } from '@conductor/shared';
-import { agentName, assignable, canEdit, dropOrder, groupsOf, holdMove, progress, toldWords } from './actions.js';
+import { addTarget, agentName, assignable, canEdit, dropOrder, groupsOf, holdMove, pickLabel, pickWith, pickedProjects, progress, togglePick, toldWords } from './actions.js';
 import { navActionId, navId, navTree } from '../shell/navtree.js';
 import { CODEX_MODES } from '../spawn/autonomy.js';
 import { codexAutonomy } from '../spawn/engine.js';
@@ -96,6 +96,22 @@ const base = { mode: 'bypassPermissions' as const, allowedTools: ['Bash'], disal
 check('kept when picked on Codex\'s list in Spawn', codexAutonomy(base, true).mode === 'bypassPermissions' && codexAutonomy(base, true).allowedTools.length === 0);
 check("never carried over from a Claude preset's or an added agent's bypass", codexAutonomy(base).mode === 'default');
 check('a reading role stays read-only even then', codexAutonomy({ ...base, disallowedTools: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'] }, true).mode === 'plan');
+
+console.log('\n8 · several projects at once, or All (Action #4)');
+const ps = [{ id: 'a', name: 'alpha' }, { id: 'b', name: 'beta' }, { id: 'c', name: 'gamma' }];
+const ids = ps.map((p) => p.id);
+check('All shows every project, in the page\'s order', pickedProjects(ps, 'all').map((p) => p.id).join() === 'a,b,c');
+check('a pick shows those ticked, in the page\'s order, and drops one that has gone', pickedProjects(ps, ['c', 'a', 'gone']).map((p) => p.id).join() === 'a,c');
+check('unticking one from All leaves the rest', JSON.stringify(togglePick('all', 'b', ids)) === '["a","c"]');
+check('ticking the last one back is All again', togglePick(['a', 'c'], 'b', ids) === 'all');
+check('ticking and unticking one', JSON.stringify(togglePick(['a'], 'c', ids)) === '["a","c"]' && JSON.stringify(togglePick(['a'], 'a', ids)) === '[]');
+check('a link to a project already shown changes nothing; to another, shows it alone', pickWith('all', 'b') === 'all' && JSON.stringify(pickWith(['a', 'b'], 'b')) === '["a","b"]' && JSON.stringify(pickWith(['a'], 'c')) === '["c"]' && JSON.stringify(pickWith(['a'], undefined)) === '["a"]');
+check('the button says All projects, the one name, N projects, or none', pickLabel(ps, 'all') === 'All projects' && pickLabel(ps, ['b']) === 'beta' && pickLabel(ps, ['a', 'c']) === '2 projects' && pickLabel(ps, []) === 'No projects');
+check('a new group goes to the project you chose, from all of them', addTarget(ps, [ps[0]!], 'c') === 'c');
+check('else the only one shown, else none until you choose', addTarget(ps, [ps[1]!], null) === 'b' && addTarget(ps, ps, null) === null && addTarget(ps, ps, 'gone') === null);
+const screenSrc = src('./route.tsx');
+check('the screen has the picker, a project for the new group, and the groups under each project', /<ProjectPicker projects=\{projects\} pick=\{pick\} onPick=\{setPick\} \/>/.test(screenSrc) && /aria-label="project for the new group"/.test(screenSrc) && /className=\{`ac-proj \$\{projClass/.test(screenSrc));
+check('the add waits for a project, and saying why', /disabled=\{!to \|\| cmd\.busy \|\| !name\.trim\(\)\}/.test(screenSrc) && /Choose the project it goes to first/.test(screenSrc));
 
 console.log(
   failures === 0

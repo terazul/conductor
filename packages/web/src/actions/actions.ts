@@ -78,3 +78,46 @@ export function toldWords(told: 'sent' | 'when done' | 'not told', detail?: stri
   if (told === 'when done') return 'Given. The agent has not started yet: it is told after its first turn.';
   return `Given, but the agent could not be told${detail ? `: ${detail}` : ''}.`;
 }
+
+// ── which projects the screen shows (Action #4) ─────────────────────────────
+/*
+ * The screen shows the Actions of every project you tick, or All. `'all'` follows the projects as
+ * they come and go; a list is the ids you ticked, in any order, shown in the page's project order.
+ */
+
+export type ProjectPick = 'all' | readonly string[];
+
+/** The projects to show, in the order the page has them. One that has gone is dropped. */
+export function pickedProjects<P extends Pick<Project, 'id'>>(projects: readonly P[], pick: ProjectPick): P[] {
+  return pick === 'all' ? [...projects] : projects.filter((p) => pick.includes(p.id));
+}
+
+/** Tick or untick one project. Unticking one from All leaves the rest; ticking the last one back is All. */
+export function togglePick(pick: ProjectPick, id: string, allIds: readonly string[]): ProjectPick {
+  const now = pick === 'all' ? [...allIds] : pick.filter((x) => allIds.includes(x));
+  const next = now.includes(id) ? now.filter((x) => x !== id) : [...now, id];
+  return allIds.length > 0 && allIds.every((x) => next.includes(x)) ? 'all' : next;
+}
+
+/** Arriving on a project (the navigator's link): shown already, nothing changes; else it alone is shown. */
+export function pickWith(pick: ProjectPick, id: string | undefined): ProjectPick {
+  if (!id || pick === 'all' || pick.includes(id)) return pick;
+  return [id];
+}
+
+/** What the picker's button says: "All projects", the one project's name, or "3 projects". */
+export function pickLabel(projects: readonly Pick<Project, 'id' | 'name'>[], pick: ProjectPick): string {
+  if (pick === 'all') return 'All projects';
+  const shown = pickedProjects(projects, pick);
+  if (shown.length === 0) return 'No projects';
+  return shown.length === 1 ? shown[0]!.name : `${shown.length} projects`;
+}
+
+/**
+ * The project a new group goes to: the one you chose from every project, else the only one shown,
+ * else none, and the add waits for you to choose.
+ */
+export function addTarget(projects: readonly Pick<Project, 'id'>[], shown: readonly Pick<Project, 'id'>[], chosen: string | null): string | null {
+  if (chosen && projects.some((p) => p.id === chosen)) return chosen;
+  return shown.length === 1 ? shown[0]!.id : null;
+}
