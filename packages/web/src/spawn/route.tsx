@@ -347,13 +347,22 @@ function Spawn() {
   const theirs = useProviderModels(claude ? null : provider);
   /** The one id a launch on another engine runs on: one it lists, or any typed. */
   const [engineModel, setEngineModel] = useState('');
+  /** The model an orchestrator's helpers run on, on an engine with one model per launch (Amendment 228). Empty: the same. */
+  const [helperModel, setHelperModel] = useState('');
   const [budgetTok, setBudgetTok] = useState(tokenWords(DEFAULT_BUDGET_TOKENS));
   const tokenParse = parseTokens(budgetTok);
   const tokenCap = 'cap' in tokenParse ? tokenParse.cap : null;
   const tokenWhy = !claude && !caps.costUsd && 'why' in tokenParse ? tokenParse.why : null;
   const launchOn = useMemo<EngineLaunch>(
-    () => ({ provider, caps, model: engineModel.trim(), budgetTokens: tokenCap, ...(codex && caps.githubTools && allowGithub ? { allowGithub: true } : {}) }),
-    [provider, caps, engineModel, tokenCap, codex, allowGithub],
+    () => ({
+      provider,
+      caps,
+      model: engineModel.trim(),
+      budgetTokens: tokenCap,
+      ...(codex && caps.githubTools && allowGithub ? { allowGithub: true } : {}),
+      ...(helperModel.trim() ? { helperModel: helperModel.trim() } : {}),
+    }),
+    [provider, caps, engineModel, tokenCap, codex, allowGithub, helperModel],
   );
   /** Plan mode, on an engine without it, is sent — and shown — as "ask me". */
   const launchMode = codex ? codexMode : mode;
@@ -1059,6 +1068,7 @@ function Spawn() {
                       if (id === CODEX) choosePreset(SINGLE_ID);
                       setProvider(id);
                       setEngineModel('');
+                      setHelperModel('');
                     }}
                   >
                     {providerLabel(id)}
@@ -1128,6 +1138,29 @@ function Spawn() {
                 </button>
               </span>
             )}
+          </div>
+        )}
+        {/*
+         * Amendment 228: on Codex, an orchestrator's helpers can run on a second ChatGPT model, so it
+         * plans on one and they do the work on another. Shown once a row has helpers.
+         */}
+        {codex && Object.values(helpers).some((n) => n > 0) && (theirs.list?.models.length ?? 0) > 0 && (
+          <div className="sp-efforts">
+            <span className="ui-lab">helpers' model</span>
+            <select
+              className="ui-select sp-engmodel"
+              value={helperModel}
+              aria-label="The model the orchestrator's helpers run on"
+              title="The orchestrator plans on the model above; each helper it starts does its part on this one."
+              onChange={(e) => setHelperModel(e.target.value)}
+            >
+              <option value="">same as the orchestrator</option>
+              {theirs.list!.models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.displayName === m.id ? m.id : `${m.displayName} — ${m.id}`}
+                </option>
+              ))}
+            </select>
           </div>
         )}
         {claude && models.error && (

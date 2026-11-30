@@ -200,6 +200,20 @@ path; and precedence is `deny` > `defer` > `ask` > `allow`.
 because Amendment 148 was published first from another session. Their commit messages keep the
 old numbers.*
 
+### Amendment 228 — **A ChatGPT orchestrator, with helpers on a second ChatGPT model**
+
+Asked 30 Nov: *"codex agents run independently, how do I get a chatgpt that has an orchestrator that sends work
+to a secondary model"*; of the choices, ChatGPT to ChatGPT. Codex's capabilities now have `helperTools: true`:
+its runs already reach the `/mcp/agents/:agentId` endpoint (Amendment 225), which lists `start_helper` and
+`list_helpers` to an agent with a helper cap. A launch's agent may carry `helperModel` (wire `AgentSpec`), the
+model its plain helpers run on, kept in `agents.helper_model` (`410_helper_model.sql`, off the wire, written
+only when set); `startHelper` runs a plain helper on it, else on its orchestrator's model, on the same engine
+as before. Checked at launch: it needs `helpers` above 0, not with `helperRoles`, and must be on the engine's
+model list (Claude's `refusal`, another's `checkProviderModels`). Codex still refuses `dependsOnRoles`,
+`feeds` and `helperRoles`: it orchestrates with plain helpers only. Spawn, on Codex, keeps an orchestrator's
+`helpers` (`specsOn`, never `helperRoles` there) and offers **helpers' model** once a row has helpers
+(`EngineLaunch.helperModel`, sent only when it differs from the launch's model).
+
 ### Amendment 227 — **The Actions screen shows several projects, or All**
 
 Action #4, *"View All"*, given to an agent from the Actions screen: *"show the list of projects as a

@@ -138,6 +138,7 @@ import {
   setJobStatus,
   updateProject,
   helpersOf,
+  getHelperModel,
   getHelperRoles,
   startedInLane,
   markReported,
@@ -195,6 +196,8 @@ function agentRow(
     autonomy: spec.autonomy,
     brief: spec.brief,
     ...(spec.helpers ? { helperCap: spec.helpers } : {}),
+    // The model its plain helpers run on, when it is not its own (Amendment 228).
+    ...(spec.helpers && spec.helperModel ? { helperModel: spec.helperModel } : {}),
     // The roles an orchestrated stack's orchestrator may start, as resolved at launch (Amendment 128).
     ...(spec.helperRoles?.length ? { helperRoles: spec.helperRoles } : {}),
     // The launch copy: each run reads the persona as it is now, and these only when it's gone (Amendment 178).
@@ -2040,8 +2043,9 @@ export class Supervisor implements AgentControl {
     if (mine.length >= cap) {
       throw new Error(`${orch.role} may start ${cap} helper${cap === 1 ? '' : 's'}, and has started ${mine.length}. Wait for them, or do the rest yourself.`);
     }
-    // What the role runs on and with, checked before anything is made.
-    let model = orch.model;
+    // What the role runs on and with, checked before anything is made. A plain helper runs on the
+    // model chosen for its orchestrator's helpers, else on its orchestrator's own (Amendment 228).
+    let model = getHelperModel(this.#db, orch.id) ?? orch.model;
     let autonomy = orch.autonomy;
     if (chosen) {
       const m = helperModel(chosen, askedTier);

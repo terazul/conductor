@@ -625,6 +625,12 @@ function pipelineRolesField(raw: string | null | undefined): { pipelineRoles?: s
  * the prompt, rope and model a helper of that role runs with. Empty for an ordinary agent and
  * for an ordinary orchestrator, whose helpers have no role.
  */
+/** The model an orchestrator's plain helpers run on (Amendment 228), or null for its own. */
+export function getHelperModel(db: Db, id: string): string | null {
+  const r = row<{ helper_model: string | null }>(db.prepare('SELECT helper_model FROM agents WHERE id = ?').get(id));
+  return r?.helper_model ?? null;
+}
+
 export function getHelperRoles(db: Db, id: string): HelperRole[] {
   const r = row<Pick<AgentRow, 'helper_roles'>>(db.prepare('SELECT helper_roles FROM agents WHERE id = ?').get(id));
   return pipelineRolesOf(r?.helper_roles);
@@ -803,6 +809,8 @@ export function insertAgent(
     /** Amendment 128: the roles an orchestrator may start; and, on a helper, the one it was started as. Off the wire. */
     helperRoles?: HelperRole[];
     helperRole?: string;
+    /** Amendment 228: the model its plain helpers run on; absent, its own. Off the wire. */
+    helperModel?: string;
   },
 ): Agent {
   const agent: Agent = {
@@ -859,6 +867,8 @@ export function insertAgent(
     a.helperRoles?.length ? JSON.stringify(a.helperRoles) : null,
     a.helperRole ?? null,
   );
+  // Written only when there is one (Amendment 228), so a row on a database from before 410 is made as it was.
+  if (a.helperModel) db.prepare('UPDATE agents SET helper_model = ? WHERE id = ?').run(a.helperModel, agent.id);
   return agent;
 }
 

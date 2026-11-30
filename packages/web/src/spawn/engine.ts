@@ -25,6 +25,11 @@ export interface EngineLaunch {
   /** Tokens per agent per day, input plus output, for an engine without dollars. Null is uncapped. */
   budgetTokens: number | null;
   allowGithub?: boolean;
+  /**
+   * Amendment 228: the model an orchestrator's plain helpers run on, a second model of the engine
+   * (Codex: another ChatGPT model). Empty or the launch's own model: they run on `model`.
+   */
+  helperModel?: string;
 }
 
 /**
@@ -80,8 +85,13 @@ export function specsOn(specs: AgentSpec[], l: EngineLaunch): AgentSpec[] {
     provider: l.provider,
     // An orchestrated stack's roles (Amendment 128) run on the launch's one model too, with no
     // tiers to choose between; kept only where the helpers are.
-    ...(l.caps.helperTools && helpers && helperRoles
+    // Codex has plain helpers only (Amendment 228): no listed roles.
+    ...(l.caps.helperTools && helpers && helperRoles && l.provider !== CODEX
       ? { helperRoles: helperRoles.map(({ tier: _tier, tiers: _tiers, ...r }) => ({ ...r, model: l.model, autonomy: autonomyOn(r.autonomy, l) })) }
+      : {}),
+    // Its helpers' own model, when it has helpers of no listed role and you chose another (Amendment 228).
+    ...(l.caps.helperTools && helpers && !(helperRoles?.length && l.provider !== CODEX) && l.helperModel?.trim() && l.helperModel.trim() !== l.model
+      ? { helperModel: l.helperModel.trim() }
       : {}),
   }));
 }

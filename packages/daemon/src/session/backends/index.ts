@@ -59,7 +59,8 @@ const openrouter: BackendFactory = {
 
 const codex: BackendFactory = {
   provider: 'codex',
-  capabilities: { defer: false, resume: true, costUsd: false, effort: true, planMode: true, helperTools: false, githubTools: true },
+  // Helpers (Amendment 228): plain ones, on its model or the one chosen for them. No orchestrated stacks.
+  capabilities: { defer: false, resume: true, costUsd: false, effort: true, planMode: true, helperTools: true, githubTools: true },
   listModels: codexModels,
   // Account status is asynchronous and checked by discovery, spawn, and the backend.
   unavailable: () => null,
