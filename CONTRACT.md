@@ -200,6 +200,19 @@ path; and precedence is `deny` > `defer` > `ask` > `allow`.
 because Amendment 148 was published first from another session. Their commit messages keep the
 old numbers.*
 
+### Amendment 227 — **The Actions screen shows several projects, or All**
+
+Action #4, *"View All"*, given to an agent from the Actions screen: *"show the list of projects as a
+multi-selection menu. Allow me to view the actions from multiple projects, including All. When I add a new
+action, I have to select which project it goes to."* Web only (`actions/route.tsx`, `actions/actions.ts`,
+`actions/actions.css`). The header's project select is a checklist (`ProjectPicker`): All, or any projects
+(`ProjectPick`, `'all'` or ids; `togglePick`, `pickedProjects`, `pickLabel`). The left column lists each shown
+project's groups under its name and colour bar. The choice is kept while the page lasts, as Notes' filters are;
+the navigator's link (`projectId`) shows its project, alone unless it was shown already (`pickWith`). A new
+group's project is chosen beside its name from every project (`addTarget`): the only one shown until you
+choose; the add is refused until there is one, and a group added to a project not shown is shown with the
+rest. No route changes: each group, item and assignment is still one project's.
+
 ### Amendment 226 — **The navigator lists each Action group's items; Codex's Full access, no prompts**
 
 Asked 30 Nov: *"it only shows 'all groups' and one action. But I have 3 actions defined"*: the navigator listed
