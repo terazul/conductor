@@ -1,0 +1,88 @@
+/**
+ * Validator checks for Amendment 224's web half (the Actions screen and the navigator's Actions).
+ *
+ * No daemon and no DOM: the rules in actions.ts and the shared group status are pure and run on
+ * fixtures; the registration, the status bar and the navigator are read as source, because importing
+ * route.tsx would pull in its CSS.
+ *
+ * Run: pnpm --filter @conductor/web exec tsx src/actions/verify.ts
+ */
+
+import { readFileSync } from 'node:fs';
+import type { ActionGroup, ActionItem, Agent } from '@conductor/shared';
+import { actionGroupStatus } from '@conductor/shared';
+import { agentName, assignable, canEdit, dropOrder, groupsOf, holdMove, progress, toldWords } from './actions.js';
+import { navId, navTree } from '../shell/navtree.js';
+
+let failures = 0;
+function check(name: string, ok: boolean, detail = ''): void {
+  if (ok) console.log(`  ✓ ${name}`);
+  else {
+    failures++;
+    console.log(`  ✗ ${name}${detail ? ` — ${detail}` : ''}`);
+  }
+}
+const src = (rel: string): string => readFileSync(new URL(rel, import.meta.url), 'utf8');
+
+const item = (n: number, status: ActionItem['status'], agentId?: string): ActionItem => ({
+  id: `i${n}`, groupId: 'g', number: n, name: `item ${n}`, description: '', priority: 3, status,
+  ...(agentId ? { agentId } : {}), createdAt: 'x', updatedAt: 'x',
+});
+const group = (name: string, items: ActionItem[], held = false): ActionGroup => ({
+  id: name, projectId: 'p', name, held, status: actionGroupStatus(held, items), items, createdAt: 'x', updatedAt: 'x',
+});
+
+console.log('\n1 · a group reads New, Active, Hold or Done from its items');
+check('no items, nothing done: New', actionGroupStatus(false, []) === 'new');
+check('assigned but none worked on: New', actionGroupStatus(false, [item(1, 'assigned'), item(2, 'closed')]) === 'new');
+check('one active: Active', actionGroupStatus(false, [item(1, 'active'), item(2, 'new')]) === 'active');
+check('every one closed: Done', actionGroupStatus(false, [item(1, 'closed'), item(2, 'closed')]) === 'done');
+check('one on hold keeps it from Done', actionGroupStatus(false, [item(1, 'closed'), item(2, 'hold')]) === 'new');
+check('held: Hold, whatever its items', actionGroupStatus(true, [item(1, 'active')]) === 'hold' && actionGroupStatus(true, []) === 'hold');
+
+console.log('\n2 · what you can do to an item');
+check('edited only while New or Assigned', canEdit(item(1, 'new')) && canEdit(item(1, 'assigned')) && !canEdit(item(1, 'active')) && !canEdit(item(1, 'hold')) && !canEdit(item(1, 'closed')));
+check('Hold puts on and takes off; a closed one is reopened instead', holdMove(item(1, 'active')) === 'hold' && holdMove(item(1, 'hold')) === 'unhold' && holdMove(item(1, 'closed')) === null);
+check('progress counts the closed', progress(group('a', [item(1, 'closed'), item(2, 'new'), item(3, 'active')])) === '1/3 closed' && progress(group('a', [])) === 'empty');
+
+console.log('\n3 · groups by name, items in your order');
+check('groups sorted by name, case and numbers as people read them', groupsOf({ actions: [group('beta', []), group('Alpha', []), group('v10', []), group('v9', [])] }).map((g) => g.name).join() === 'Alpha,beta,v9,v10');
+check('no actions is no groups', groupsOf({}).length === 0 && groupsOf(undefined).length === 0);
+const three = [item(1, 'new'), item(2, 'new'), item(3, 'new')];
+check('a drop moves the dragged before the target', dropOrder(three, 'i3', 'i1')?.join() === 'i3,i1,i2');
+check('dropped at the end', dropOrder(three, 'i1', null)?.join() === 'i2,i3,i1');
+check('a drop that changes nothing sends nothing', dropOrder(three, 'i1', 'i1') === null && dropOrder(three, 'i3', null) === null && dropOrder(three, 'nope', 'i1') === null);
+
+console.log('\n4 · who it can be given to');
+const agent = (id: string, o: Partial<Agent> = {}): Agent => ({ id, jobId: 'j', projectId: 'p', role: 'developer', status: 'done', ...o }) as Agent;
+const agents = [agent('a1'), agent('a2', { status: 'stopped' }), agent('a3', { parentId: 'a1' }), agent('a4', { projectId: 'q' }), agent('a5', { name: 'Ada' } as Partial<Agent>)];
+check("the project's agents, not a stopped one nor a helper", assignable(agents, 'p').map((a) => a.id).join() === 'a1,a5');
+check('an agent reads by its name, else its role, else as removed', agentName(agents, 'a5') === 'Ada' && agentName(agents, 'a1') === 'developer' && agentName(agents, 'gone') === 'a removed agent' && agentName(agents, undefined) === null);
+check('the notice says whether the agent was told', /told\./.test(toldWords('sent')) && /when its turn ends/.test(toldWords('when done')) && /could not be told: folder gone/.test(toldWords('not told', 'folder gone')));
+
+console.log('\n5 · the navigator has an Actions section, between Needs you and Files');
+const tree = navTree([{ id: 'p', name: 'web', path: '/w', actions: [group('Release', [item(1, 'closed'), item(2, 'active')]), group('Auth', [])] }], [], [], []);
+check('its groups by name, with status and progress', JSON.stringify(tree[0]!.actions) === JSON.stringify([
+  { id: 'Auth', name: 'Auth', status: 'new', progress: 'empty' },
+  { id: 'Release', name: 'Release', status: 'active', progress: '1/2 closed' },
+]), JSON.stringify(tree[0]!.actions));
+check('a project without actions has an empty section', navTree([{ id: 'p', name: 'web', path: '/w' }], [], [], [])[0]!.actions.length === 0);
+check('its node id is p:<id>:actions', navId('web', 'actions') === 'p:web:actions');
+const nav = src('../shell/Navigator.tsx');
+check('drawn after Needs you and before Files', nav.indexOf('title="Needs you"') < nav.indexOf('title="Actions"') && nav.indexOf('title="Actions"') < nav.indexOf('title="Files"'));
+check('a group opens the Actions screen on it', /onClick=\{\(\) => openActions\(project\.id, g\.id\)\}/.test(nav));
+
+console.log('\n6 · the screen is registered, on t');
+const route = src('./route.tsx');
+check('id actions, label Actions, hotkey t, order 83', /id: 'actions',\s*label: 'Actions',\s*hotkey: 't',\s*order: 83,/.test(route));
+check('in the reserved table and the status bar', /83\s+'t'\s+Actions/.test(src('../lib/screens.ts')) && /<kbd>t<\/kbd> actions/.test(src('../shell/shell.tsx')));
+check("not a, which is Needs You's allow always", /case 'a':/.test(src('../attention/route.tsx')) && !/hotkey: 'a'/.test(route));
+check('nav.ts opens it with the project and the group', /export function openActions\(projectId: string, groupId\?: string\)/.test(src('../shell/nav.ts')));
+check('only colour tokens in its CSS', !/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(src('./actions.css')));
+
+console.log(
+  failures === 0
+    ? '\nAmendment 224 web verify: PASS — a group reads New, Active, Hold or Done from its items; an item is edited only while New or Assigned; groups by name, items in your order, dragged; given only to the project\'s own agents; the navigator lists them between Needs you and Files; t opens the screen.'
+    : `\nAmendment 224 web verify: FAIL — ${failures} check(s) failed.`,
+);
+process.exit(failures === 0 ? 0 : 1);

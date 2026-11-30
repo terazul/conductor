@@ -95,6 +95,7 @@ import { rerunNote, rerunStatusNote } from './rerun.js';
 import { recordRunEnd } from './metrics.js';
 import type { AgentBackend } from './backend.js';
 import { createBackend } from './backends/index.js';
+import { closeAction, hasActionWork, nextAction, type NextAction } from './actions.js';
 import { decideRetry, modelWaitNote, onRetryDue, retryBook, retryNote, type ApiFailure } from './retry.js';
 import { onOutageResume, outages, type ResumeAnswer } from './outage.js';
 import {
@@ -1236,6 +1237,8 @@ export class Supervisor implements AgentControl {
         helperCap: agent.helperCap ?? 0,
         handOff: this.#hasWaiters(agent),
         ...this.#rolesScope(agent),
+        // Its Actions' tools, while it has some to do (Amendment 224).
+        ...(hasActionWork(this.#db, agent.id) ? { actions: true } : {}),
         model: agent.model,
         autonomy: this.#autonomyFor(agentId),
         spentUsd: agent.costUsd,
@@ -1769,7 +1772,65 @@ export class Supervisor implements AgentControl {
   /** What an agent is given: asked by the MCP endpoint, which answers `tools/list` for one agent. */
   toolAccess(agentId: string): ToolAccess {
     const agent = getAgent(this.#db, agentId);
-    return agent ? { helperCap: agent.helperCap ?? 0, handOff: this.#hasWaiters(agent), ...this.#rolesScope(agent) } : {};
+    return agent
+      ? {
+          helperCap: agent.helperCap ?? 0,
+          handOff: this.#hasWaiters(agent),
+          ...this.#rolesScope(agent),
+          ...(hasActionWork(this.#db, agent.id) ? { actions: true } : {}),
+        }
+      : {};
+  }
+
+  // ── Actions given to an agent (Amendment 224) ───────────────────────────────
+
+  /**
+   * Tell an agent it has Actions to do. Its run's tools are fixed when the run starts, so an agent
+   * mid-turn is told when that turn ends (a `done` message, Amendment 157), with `action_next` and
+   * `action_close` then in its next run; any other is sent it now, which starts its next turn. An
+   * agent that has never run is told after its first turn.
+   */
+  giveActions(agentId: string, text: string): 'sent' | 'when done' {
+    const runner = this.#runners.get(agentId);
+    if (!runner?.isLive) {
+      try {
+        this.sendMessage(agentId, text, true);
+        return 'sent';
+      } catch (err) {
+        if (!/cannot receive messages yet/.test(thrown(err))) throw err;
+      }
+    }
+    insertScheduled(this.#db, agentId, null, text, 'done', true);
+    broadcastScheduled(this.#db);
+    return 'when done';
+  }
+
+  /** `action_next` (routes/helpers.ts): the agent's next Action, made active, and every tab told. */
+  actionNext(agentId: string): NextAction {
+    const next = nextAction(this.#db, agentId);
+    if (next.kind === 'item' && !next.again) this.#pushActions(agentId);
+    return next;
+  }
+
+  /** `action_close` (routes/helpers.ts): one of its Actions closed, with what it did. */
+  actionClose(agentId: string, ref: unknown, summary: unknown): ReturnType<typeof closeAction> {
+    const closed = closeAction(this.#db, agentId, ref, summary);
+    this.#pushActions(agentId);
+    return closed;
+  }
+
+  #pushActions(agentId: string): void {
+    const agent = getAgent(this.#db, agentId);
+    const project = agent ? getProject(this.#db, agent.projectId) : undefined;
+    if (project) hub().broadcast({ type: 'entities', projects: [project] });
+  }
+
+  /** Tell agents working now that their Action changed under them: held, taken back or deleted. */
+  tellActions(agentIds: readonly string[], text: string): void {
+    for (const id of agentIds) {
+      const runner = this.#runners.get(id);
+      if (runner?.isLive) runner.send(text, true);
+    }
   }
 
   /**
@@ -2645,6 +2706,8 @@ export class Supervisor implements AgentControl {
         helperCap: agent.helperCap ?? 0,
         handOff: this.#hasWaiters(agent),
         ...this.#rolesScope(agent),
+        // Its Actions' tools, while it has some to do (Amendment 224).
+        ...(hasActionWork(this.#db, agent.id) ? { actions: true } : {}),
         model: agent.model,
         autonomy: this.#autonomyFor(agentId),
         spentUsd: agent.costUsd,

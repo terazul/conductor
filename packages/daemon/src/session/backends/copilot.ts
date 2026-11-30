@@ -436,7 +436,7 @@ export class CopilotBackend implements AgentBackend {
 
   /** Everything a session is given, on create and on every resume alike. */
   #config(effort: EffortLevel | undefined): Omit<SessionConfig, 'sessionId'> {
-    const { autonomy, worktreePath, model, extraDirs, helperCap, handOff, systemPrompt, roles } = this.#scope;
+    const { autonomy, worktreePath, model, extraDirs, helperCap, handOff, systemPrompt, roles, actions } = this.#scope;
     let provider: SessionConfig['provider'];
     if (this.#provider === 'openrouter') {
       const apiKey = openRouterKey();
@@ -444,7 +444,7 @@ export class CopilotBackend implements AgentBackend {
       if (!model) throw new Error('an OpenRouter agent needs a model id, like anthropic/claude-sonnet-4.5');
       provider = { type: 'openai', baseUrl: OPENROUTER_BASE_URL, apiKey };
     }
-    const tools = helperCap || handOff ? this.#helperTools({ helperCap, handOff, ...(roles ? { roles } : {}) }) : [];
+    const tools = helperCap || handOff || actions ? this.#helperTools({ helperCap, handOff, actions, ...(roles ? { roles } : {}) }) : [];
     const excluded = excludedFor(autonomy.disallowedTools);
     return {
       clientName: 'conductor',

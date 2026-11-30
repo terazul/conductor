@@ -39,6 +39,7 @@ export const SCREEN = {
   agent: 'agent',
   attention: 'attention',
   files: 'files',
+  actions: 'actions',
   preview: 'preview',
   branches: 'branches',
   metrics: 'metrics',
@@ -81,6 +82,12 @@ export function highlight(projectId: string): void {
 export function openProject(projectId: string): void {
   remember({ projectId });
   navigate(SCREEN.project, { projectId });
+}
+
+/** A project's Actions (Amendment 224), on one of its groups when one is named. */
+export function openActions(projectId: string, groupId?: string): void {
+  remember({ projectId });
+  navigate(SCREEN.actions, { projectId, ...(groupId ? { groupId } : {}) });
 }
 
 export function openAgent(agent: Pick<Agent, 'id' | 'jobId' | 'projectId'>): void {

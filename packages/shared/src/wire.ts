@@ -60,6 +60,77 @@ export interface Project {
    * Absent, or null, when it has none, and the Test step can't run.
    */
   testCommand?: string | null;
+  /** Its Actions (Amendment 224): groups sorted by name, each with its items in order. Absent when there are none. */
+  actions?: ActionGroup[];
+}
+
+/**
+ * Amendment 224. An action's status. You make it `new`; giving it to an agent makes it `assigned`;
+ * only the agent makes it `active` (its `action_next`) and `closed` (its `action_close`). You can put
+ * it on `hold` and take it off, and reopen a closed one, which makes it `new` again.
+ */
+export type ActionStatus = 'new' | 'assigned' | 'active' | 'hold' | 'closed';
+export const ACTION_STATUSES: readonly ActionStatus[] = ['new', 'assigned', 'active', 'hold', 'closed'];
+
+/**
+ * A group's status, never stored: `hold` when you held it, `done` when it has items and all are
+ * closed, `active` while its agent is working on one of them, `new` otherwise (`actionGroupStatus`).
+ */
+export type ActionGroupStatus = 'new' | 'active' | 'hold' | 'done';
+
+/** One thing to do (Amendment 224). */
+export interface ActionItem {
+  id: string;
+  groupId: string;
+  /** Its #, per project, as people and agents call it: `#12`. */
+  number: number;
+  name: string;
+  description: string;
+  /** 1 is the highest, 5 the lowest. It says how much it matters; the order is what an agent follows. */
+  priority: number;
+  status: ActionStatus;
+  /** The agent it is given to, alone or with its group. Absent when it is given to none. */
+  agentId?: string;
+  /** What the agent said when it closed it. */
+  closeSummary?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A named list of actions in a project (Amendment 224). */
+export interface ActionGroup {
+  id: string;
+  projectId: string;
+  name: string;
+  /** Read from its items and `held`; see ActionGroupStatus. */
+  status: ActionGroupStatus;
+  held: boolean;
+  /** The one agent the whole group is given to. Absent when none is. */
+  agentId?: string;
+  /** In the order an agent works them in. */
+  items: ActionItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** The longest action name and description the daemon takes. */
+export const ACTION_NAME_MAX = 200;
+export const ACTION_DESCRIPTION_MAX = 8000;
+
+/**
+ * A group's status from its parts (Amendment 224). Pure and shared, so the daemon stores no copy
+ * and the web reads it the same way.
+ */
+export function actionGroupStatus(held: boolean, items: readonly Pick<ActionItem, 'status'>[]): ActionGroupStatus {
+  if (held) return 'hold';
+  if (items.length > 0 && items.every((i) => i.status === 'closed')) return 'done';
+  if (items.some((i) => i.status === 'active')) return 'active';
+  return 'new';
+}
+
+/** Whether you can still change an item's name, description and priority: only while new or assigned. */
+export function actionEditable(status: ActionStatus): boolean {
+  return status === 'new' || status === 'assigned';
 }
 
 /**

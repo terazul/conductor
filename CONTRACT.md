@@ -200,6 +200,40 @@ path; and precedence is `deny` > `defer` > `ask` > `allow`.
 because Amendment 148 was published first from another session. Their commit messages keep the
 old numbers.*
 
+### Amendment 224 — **Actions: a project's groups of things to do, given to an agent**
+
+Asked 29 Nov: *"add to each project, a major section, similar to AGENTS and NEEDS YOU and FILES, that is
+dedicated to ACTIONS"*: named groups of TODOs, each with an id, a status (New, Assigned, Active, Hold,
+Closed), a priority 1-5, a name and a description; an agent is given a group or one item. Settled with the
+user: Hold, not pause; only the agent makes an item Active and Closed; items are worked in the order you
+set, and dragged to change it; groups are sorted by name; a group is Done when all its items are closed,
+Active while one is being worked on, New otherwise (and Hold when held); one agent per group; a closed
+item can be reopened.
+
+Daemon: `400_actions.sql` (`action_groups`, `action_items`, `action_numbers`, gone with the project);
+`session/actions.ts` holds every rule and refuses with an `ActionError` carrying the HTTP status. Routes
+under `/api/projects/:projectId/actions`: `POST groups`, `PATCH|DELETE groups/:groupId`,
+`PUT groups/:groupId/order {itemIds}`, `POST groups/:groupId/items`, `PATCH|DELETE items/:itemId`
+(a name, description or priority change of an item that is not New or Assigned is 409),
+`POST items/:itemId/reopen`, `POST assign {agentId, groupId|itemId}` (a group already given to another
+agent is 409) and `POST unassign`. Each answers with the project and sends it to every tab, as a note's
+change does. Wire: `Project.actions?: ActionGroup[]`, present only when there are some;
+`ActionItem`, `ActionGroup`, `ActionStatus`, `ActionGroupStatus`, and the pure `actionGroupStatus` and
+`actionEditable` (shared/wire.ts), so a group's status is never stored.
+
+Agents: an agent with Actions (`hasActionWork`) gets `action_next` and `action_close` from the
+`/mcp/agents/:agentId` endpoint (Claude, allowed outright like `hand_off`; Codex, as an `mcp_servers`
+entry; in-process for Copilot and OpenRouter). An agent without any gets no Conductor tools, as before.
+`action_next` makes its next item Active (its groups by name, each in order; held groups and items are
+passed by) and says what it asks; `action_close {number, summary}` closes one of its own. A run's tools are
+fixed when it starts, so giving work to an agent mid-turn is a `done` message (Amendment 157): it is told
+when that turn ends, with the tools in its next run; any other agent is sent the message now. Holding,
+deleting or taking back an item an agent is working on tells it to stop, if it is working.
+
+Web: the navigator's **Actions** section, between Needs you and Files; the Actions screen
+(`actions/route.tsx`, order 83, hotkey `t`: `a` is Needs You's allow always). Checked by
+`session/verify.ts` §17k and `web/src/actions/verify.ts`.
+
 ### Amendment 223 — **Codex: allow always on a command**
 
 Asked 29 Nov: *"why does the chatgpt agents keep asking for permission to do bash commands?"* Codex runs
