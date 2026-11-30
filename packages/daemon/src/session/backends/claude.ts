@@ -131,8 +131,14 @@ class MessageStream implements AsyncIterable<SDKUserMessage> {
  */
 export const HELPER_TOOLS = ['mcp__conductor__start_helper', 'mcp__conductor__list_helpers'];
 export const HAND_OFF_TOOLS = ['mcp__conductor__hand_off'];
-/** Amendment 224: an agent with Actions to do. */
-export const ACTION_TOOLS = ['mcp__conductor__action_next', 'mcp__conductor__action_close'];
+/** Amendments 224, 225: every agent's Actions tools. */
+export const ACTION_TOOLS = [
+  'mcp__conductor__actions_list',
+  'mcp__conductor__action_add',
+  'mcp__conductor__action_update',
+  'mcp__conductor__action_next',
+  'mcp__conductor__action_close',
+];
 
 export function helperTools(
   agentId: string,

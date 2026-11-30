@@ -9,7 +9,7 @@ import { AgentScreen } from './agent.js';
 export const screen: ScreenDef = {
   id: 'agent',
   label: 'Agent',
-  hotkey: '3',
+  hotkey: '4',
   order: 30,
   Component: AgentScreen,
 };

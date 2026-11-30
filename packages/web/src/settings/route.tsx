@@ -1317,7 +1317,7 @@ function Settings() {
 export const screen: ScreenDef = {
   id: 'settings',
   label: 'Settings',
-  hotkey: '9',
+  hotkey: 's',
   order: 90,
   Component: Settings,
 };

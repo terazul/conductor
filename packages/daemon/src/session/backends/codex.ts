@@ -212,7 +212,7 @@ export class CodexBackend implements AgentBackend {
               default_tools_approval_mode: 'approve',
               tool_timeout_sec: 300,
             },
-            // Its Actions' action_next and action_close (Amendment 224), from the endpoint Claude's come from.
+            // Its Actions tools (Amendments 224, 225), from the endpoint Claude's come from.
             conductor: {
               url: conductorTools(scope.agentId),
               enabled: scope.actions === true,

@@ -67,6 +67,10 @@ import { allowedUnattended, arbiter, fallbackSuggestions, ruleCovers, toolRuleFo
 import type { PermissionRequest, PermissionRequestResult, SessionConfig, SessionEvent } from '@github/copilot-sdk';
 import { build } from '../index.js';
 import { MCP_TOOLS, callTool, toolsFor } from '../routes/helpers.js';
+/** Every agent's Actions tools (Amendment 225), after its own. */
+const ACTS = ['actions_list', 'action_add', 'action_update', 'action_next', 'action_close'];
+/** A tool list's names, the Actions tools every agent has left out: what is particular to this agent. */
+const own = (names: readonly string[]): string => names.filter((n) => !ACTS.includes(n.replace(/^mcp__conductor__/, ''))).join();
 import { openDb, row, type Db } from '../db/index.js';
 import { eventLog } from '../eventlog.js';
 import { preview } from '../preview/index.js';
@@ -3255,7 +3259,7 @@ async function main(): Promise<void> {
     const note = await fetch(`${BASE}/mcp/agents/agt_orch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) });
     check('a notification gets 202 and no body', note.status === 202 && (await note.text()) === '');
     const listed = await mcp('agt_orch', 'tools/list');
-    check('tools/list names both tools', JSON.stringify((listed.body.result?.['tools'] as { name: string }[]).map((t) => t.name)) === '["start_helper","list_helpers"]');
+    check('tools/list names both tools, then the Actions tools every agent has', JSON.stringify((listed.body.result?.['tools'] as { name: string }[]).map((t) => t.name)) === JSON.stringify(['start_helper', 'list_helpers', ...ACTS]));
     check('an unknown method is an error, by the book', (await mcp('agt_orch', 'resources/list')).body.error?.message.includes('method not found') === true);
 
     const one = said(await mcp('agt_orch', 'tools/call', { name: 'start_helper', arguments: { task: 'Build the API.', name: 'API' } }));
@@ -3744,7 +3748,7 @@ async function main(): Promise<void> {
     check('an agent that cannot take a message now is told when its turn ends', given.body.told === 'when done' && listScheduled(db).some((m) => m.agentId === 'agt_act' && m.trigger === 'done' && /action_next/.test(m.text)), given.body.told);
     check('one agent per group: another is refused', (await send('POST', `${acts}/assign`, { agentId: 'agt_act2', groupId: g!.id })).status === 409);
     check('an agent that is not the project\'s is refused', (await send('POST', `${acts}/assign`, { agentId: 'agt_nope', groupId: g!.id })).status === 400);
-    check('it gets action_next and action_close; one with none does not', sup.toolAccess('agt_act').actions === true && !sup.toolAccess('agt_act2').actions && toolsFor({ actions: true }).map((t) => t.name).join() === 'action_next,action_close' && toolsFor({}).length === 0);
+    check('every agent has the Actions tools, given work or not (Amendment 225)', sup.toolAccess('agt_act').actions === true && sup.toolAccess('agt_act2').actions === true && JSON.stringify(toolsFor({ actions: true }).map((t) => t.name)) === JSON.stringify(ACTS) && toolsFor({}).length === 0);
     const late = await add('Update the docs');
     check('an item added to a given group is Assigned to its agent at once', late.body.project!.actions!.find((x) => x.id === g!.id)!.items.at(-1)?.status === 'assigned');
 
@@ -3795,12 +3799,31 @@ async function main(): Promise<void> {
     const auth = (await groups()).find((x) => x.name === 'Auth rewrite')!;
     const solo = (await send<Reply>('POST', `${acts}/groups/${auth.id}/items`, { name: 'Rotate the keys' })).body.project!.actions!.find((x) => x.id === auth.id)!.items[0]!;
     const soloGiven = await send<Reply>('POST', `${acts}/assign`, { agentId: 'agt_act2', itemId: solo.id });
-    check('one item can be given alone', soloGiven.status === 200 && (await groups()).find((x) => x.id === auth.id)!.items[0]!.agentId === 'agt_act2' && sup.toolAccess('agt_act2').actions === true);
+    check('one item can be given alone', soloGiven.status === 200 && (await groups()).find((x) => x.id === auth.id)!.items[0]!.agentId === 'agt_act2');
     await send('POST', `${acts}/unassign`, { itemId: solo.id });
-    check('and taken back, New again', (await groups()).find((x) => x.id === auth.id)!.items[0]!.status === 'new' && !sup.toolAccess('agt_act2').actions);
+    check('and taken back, New again', (await groups()).find((x) => x.id === auth.id)!.items[0]!.status === 'new');
     await send('POST', `${acts}/unassign`, { groupId: g!.id });
     now = (await groups()).find((x) => x.id === g!.id)!;
     check('a group taken back: no agent, its open items New', !now.agentId && now.items.filter((i) => i.status !== 'closed').every((i) => i.status === 'new' && !i.agentId));
+
+    // Every agent reads, adds to and changes the project's Actions (Amendment 225).
+    const listed = callTool('agt_act2', 'actions_list', {});
+    check('actions_list: every group, with its status and items', !listed.isError && /Auth rewrite: new/.test(listed.content[0]!.text) && /Release 2\.1: new/.test(listed.content[0]!.text) && /#\d+ \[new\] P3 Rotate the keys/.test(listed.content[0]!.text), listed.content[0]!.text);
+    const one = callTool('agt_act2', 'actions_list', { group: 'release 2.1' });
+    check('one group in full, by name in any case, with descriptions and what was done', /Every merged PR since 2\.0/.test(one.content[0]!.text) && /closed: done/.test(one.content[0]!.text), one.content[0]!.text);
+    check('a group not there says which are', callTool('agt_act2', 'actions_list', { group: 'nope' }).isError === true);
+    const added = callTool('agt_act2', 'action_add', { group: 'Found while testing', name: 'Flaky budget test', description: 'every tab hears it', priority: 2 });
+    const found = (await groups()).find((x) => x.name === 'Found while testing');
+    check('action_add adds it, making the group when it is not there', !added.isError && /to the new group Found while testing/.test(added.content[0]!.text) && found?.items[0]?.name === 'Flaky budget test' && found.items[0].priority === 2, added.content[0]!.text);
+    const into = callTool('agt_act2', 'action_add', { group: 'Auth rewrite', name: 'Second key' });
+    check('and to a group that is there', !into.isError && (await groups()).find((x) => x.id === auth.id)!.items.length === 2);
+    const upd = callTool('agt_act2', 'action_update', { number: found!.items[0]!.number, priority: 1, name: 'Flaky budget test in 24' });
+    check('action_update changes a New one', !upd.isError && (await groups()).find((x) => x.id === found!.id)!.items[0]!.name === 'Flaky budget test in 24');
+    const closedOne = now.items.find((i) => i.status === 'closed')!;
+    check('but not a Closed one, as on the screen', callTool('agt_act2', 'action_update', { number: closedOne.number, name: 'x' }).isError === true);
+    check('and holds one', !callTool('agt_act2', 'action_update', { number: found!.items[0]!.number, hold: true }).isError && (await groups()).find((x) => x.id === found!.id)!.items[0]!.status === 'hold');
+    check('a # not in its project is refused', callTool('agt_act2', 'action_update', { number: 99999, hold: true }).isError === true);
+    await send('DELETE', `${acts}/groups/${found!.id}`);
 
     const numbered = now.items.map((i) => i.number);
     await send('DELETE', `${acts}/items/${now.items[0]!.id}`);
@@ -4281,7 +4304,7 @@ async function main(): Promise<void> {
     sup.pump();
     const s6 = await sessionOf('agt_cp6');
     const tools6 = (s6?.config.tools ?? []) as { name: string; skipPermission?: boolean; handler?: (a: unknown, i: unknown) => unknown }[];
-    check('an orchestrator is given start_helper and list_helpers, needing no permission', tools6.map((t) => t.name).join() === 'start_helper,list_helpers' && tools6.every((t) => t.skipPermission === true));
+    check('an orchestrator is given start_helper and list_helpers, needing no permission', own(tools6.map((t) => t.name)) === 'start_helper,list_helpers' && tools6.every((t) => t.skipPermission === true));
     check('served by the same code as Claude\'s', (await tools6[1]?.handler?.({}, {})) === 'No helpers started yet.');
     // ask_user comes to its own callback, and is a question in Needs you.
     const question = s6!.config.onUserInputRequest!({ question: 'Which database?', choices: ['sqlite', 'postgres'] }, { sessionId: 'agt_cp6' });
@@ -4302,7 +4325,7 @@ async function main(): Promise<void> {
     type InProcessTool = { name: string; skipPermission?: boolean; handler?: (a: unknown, i: unknown) => unknown };
     const leadTools = (sLead?.config.tools ?? []) as InProcessTool[];
     check('a Copilot agent with a persona is told its persona, then the message line (Amendment 207)', JSON.stringify(sLead?.config.systemMessage) === JSON.stringify({ mode: 'append', content: `Lead the hand-off.\n\n${MESSAGE_LINE}` }), JSON.stringify(sLead?.config.systemMessage));
-    check('a Copilot agent others wait for is given hand_off, needing no permission (Amendment 104)', leadTools.map((t) => t.name).join() === 'hand_off' && leadTools.every((t) => t.skipPermission === true), JSON.stringify(leadTools.map((t) => t.name)));
+    check('a Copilot agent others wait for is given hand_off, needing no permission (Amendment 104)', own(leadTools.map((t) => t.name)) === 'hand_off' && leadTools.every((t) => t.skipPermission === true), JSON.stringify(leadTools.map((t) => t.name)));
     const refusedBlank = (await leadTools[0]?.handler?.({ summary: '  ' }, {})) as { resultType?: string; error?: string } | undefined;
     check('a blank summary is a failure the model reads, not a hand-off', refusedBlank?.resultType === 'failure' && /needs a summary/.test(refusedBlank.error ?? '') && getHandoff(db, 'agt_cp_lead').summary === null, JSON.stringify(refusedBlank));
     sLead?.emit('session.idle', {});
@@ -4316,14 +4339,14 @@ async function main(): Promise<void> {
     await send('POST', '/api/agents/agt_cp_lead/message', { text: 'say what you did' });
     const sLead2 = await sessionOf('agt_cp_lead', 2);
     const leadTools2 = (sLead2?.config.tools ?? []) as InProcessTool[];
-    check('the resume is given the tool again', sLead2?.resumed === true && leadTools2.map((t) => t.name).join() === 'hand_off');
+    check('the resume is given the tool again', sLead2?.resumed === true && own(leadTools2.map((t) => t.name)) === 'hand_off');
     const handed = await leadTools2[0]?.handler?.({ summary: 'The lead is done: see notes.md.' }, {});
     check('hand_off through the in-process tool is the same call Claude makes over the endpoint', typeof handed === 'string' && /^Handed off\./.test(handed) && getHandoff(db, 'agt_cp_lead').summary === 'The lead is done: see notes.md.', String(handed));
     sLead2?.emit('session.idle', {});
     await until(() => getAgent(db, 'agt_cp_lead')?.status === 'done');
     const sNext = await sessionOf('agt_cp_next');
     check('then its turn ends, and the next agent starts with the summary', /Its summary of its work:\nThe lead is done: see notes\.md\./.test(sNext?.prompts[0]?.prompt ?? '') && !getHandoff(db, 'agt_cp_lead').held, sNext?.prompts[0]?.prompt);
-    check('the last agent in the chain is given no tools, and cannot hand off', (sNext?.config.tools ?? []).length === 0 && callTool('agt_cp_next', 'hand_off', { summary: 'x' }).isError === true);
+    check('the last agent in the chain is given only the Actions tools, and cannot hand off', own((sNext?.config.tools ?? []).map((t: { name: string }) => t.name)) === '' && callTool('agt_cp_next', 'hand_off', { summary: 'x' }).isError === true);
     sNext?.emit('session.idle', {});
     await until(() => getAgent(db, 'agt_cp_next')?.status === 'done');
     check('and it finishes done, as it did', getAgent(db, 'agt_cp_next')?.status === 'done' && !getHandoff(db, 'agt_cp_next').held);
@@ -4395,13 +4418,13 @@ async function main(): Promise<void> {
     const [orPlan, orWork] = orStack.body.agents ?? [];
     const sPlan = await sessionOf(orPlan?.id ?? '');
     const planTools = (sPlan?.config.tools ?? []) as { name: string; skipPermission?: boolean; handler?: (a: unknown, i: unknown) => unknown }[];
-    check('an OpenRouter agent others wait for is given hand_off', orStack.status === 201 && sPlan?.config.provider?.baseUrl === 'https://openrouter.ai/api/v1' && planTools.map((t) => t.name).join() === 'hand_off' && planTools[0]?.skipPermission === true, JSON.stringify({ status: orStack.status, tools: planTools.map((t) => t.name) }));
+    check('an OpenRouter agent others wait for is given hand_off', orStack.status === 201 && sPlan?.config.provider?.baseUrl === 'https://openrouter.ai/api/v1' && own(planTools.map((t) => t.name)) === 'hand_off' && planTools[0]?.skipPermission === true, JSON.stringify({ status: orStack.status, tools: planTools.map((t) => t.name) }));
     const orHanded = await planTools[0]?.handler?.({ summary: 'Plan: three steps, in plan.md.' }, {});
     check('and the call is taken', typeof orHanded === 'string' && /^Handed off\. worker will start/.test(orHanded), String(orHanded));
     sPlan?.emit('session.idle', {});
     await until(() => getAgent(db, orPlan?.id ?? '')?.status === 'done');
     const sWork = await sessionOf(orWork?.id ?? '');
-    check('the worker starts with the planner’s summary', /Its summary of its work:\nPlan: three steps, in plan\.md\./.test(sWork?.prompts[0]?.prompt ?? '') && (sWork?.config.tools ?? []).length === 0, sWork?.prompts[0]?.prompt);
+    check('the worker starts with the planner’s summary', /Its summary of its work:\nPlan: three steps, in plan\.md\./.test(sWork?.prompts[0]?.prompt ?? '') && own((sWork?.config.tools ?? []).map((t: { name: string }) => t.name)) === '', sWork?.prompts[0]?.prompt);
     sWork?.emit('session.idle', {});
     await until(() => getAgent(db, orWork?.id ?? '')?.status === 'done');
     const everywhere = [
@@ -5512,12 +5535,12 @@ async function main(): Promise<void> {
     check('an agent others wait for is given the Conductor tools at a URL naming it', server?.type === 'http' && /\/mcp\/agents\/h_arch$/.test(server.url), JSON.stringify(server));
     check(
       'hand_off is allowed outright, and start_helper is not: it is no orchestrator',
-      JSON.stringify((archRun.options.allowedTools ?? []).filter((t) => t.startsWith('mcp__conductor__'))) === '["mcp__conductor__hand_off"]',
+      own((archRun.options.allowedTools ?? []).filter((t) => t.startsWith('mcp__conductor__'))) === 'mcp__conductor__hand_off',
       JSON.stringify(archRun.options.allowedTools),
     );
     check('it is told to hand off, after how to ask and before its brief', archRun.prompts[0] === `the ${hjob} prompt\n\n${STACK_ASK_LINE}\n\n${HAND_OFF_LINE}`, archRun.prompts[0]);
-    check('tools/list over the endpoint is that agent’s own: hand_off for the architect', JSON.stringify((await mcp('h_arch', 'tools/list')).body.result?.tools?.map((t) => t.name)) === '["hand_off"]');
-    check('and none for the validator, which nobody waits for', JSON.stringify((await mcp('h_val', 'tools/list')).body.result?.tools) === '[]');
+    check('tools/list over the endpoint is that agent’s own: hand_off for the architect, and the Actions tools', JSON.stringify((await mcp('h_arch', 'tools/list')).body.result?.tools?.map((t) => t.name)) === JSON.stringify(['hand_off', ...ACTS]));
+    check('and only the Actions tools for the validator, which nobody waits for', JSON.stringify((await mcp('h_val', 'tools/list')).body.result?.tools?.map((t) => t.name)) === JSON.stringify(ACTS));
     const nobody = await handOffOver('h_val', 'x');
     check('the last agent cannot hand off: there is no one to', nobody.isError && /No agent waits for you/.test(nobody.text), nobody.text);
     const blank = await handOffOver('h_arch', '   ');
@@ -5608,7 +5631,7 @@ async function main(): Promise<void> {
     const valPrompt = valRun.prompts[0] ?? '';
     check('with the developer’s summary first', valPrompt.includes('[developer]\nIts summary of its work:\nAuth is in src/auth.ts; the tests are not written.') && valPrompt.indexOf('Its summary of its work:') < valPrompt.indexOf('Agent: Built it.'), valPrompt);
     check('and no hold on the developer', !getHandoff(db, 'h_dev').held && held().length === 0);
-    check('the last agent has no tools and is not told to hand off', valRun.options.mcpServers === undefined && !valPrompt.includes(HAND_OFF_LINE) && !(valRun.options.allowedTools ?? []).some((t) => t.includes('hand_off')), JSON.stringify(valRun.options.allowedTools));
+    check('the last agent has only the Actions tools and is not told to hand off', JSON.stringify((valRun.options.allowedTools ?? []).filter((t) => t.startsWith('mcp__conductor__'))) === JSON.stringify(ACTS.map((t) => `mcp__conductor__${t}`)) && !valPrompt.includes(HAND_OFF_LINE) && !(valRun.options.allowedTools ?? []).some((t) => t.includes('hand_off')), JSON.stringify(valRun.options.allowedTools));
     sayH('h_val', 'All green.');
     valRun.finish({ cost: 0, reason: 'completed' });
     check('the last agent finishes done, as it did, and nothing holds it', (await until(() => getAgent(db, 'h_val')?.status === 'done')) && !getHandoff(db, 'h_val').held && held().length === 0);
@@ -7633,13 +7656,13 @@ async function main(): Promise<void> {
 
     // ── a helper never hands off, and is never held ──────────────────────────────
     const helperAccess = sup.toolAccess(dev1.id);
-    check('a helper is given no hand_off, and no start_helper: it starts nothing', helperAccess.handOff === false && !helperAccess.helperCap && JSON.stringify((await mcp(dev1.id, 'tools/list')).body.result?.tools) === '[]');
-    check('its run is given no Conductor tools at all', !('mcpServers' in devRun.options) && !(devRun.prompts[0] ?? '').includes(HAND_OFF_LINE));
+    check('a helper is given no hand_off, and no start_helper: it starts nothing', helperAccess.handOff === false && !helperAccess.helperCap && JSON.stringify((await mcp(dev1.id, 'tools/list')).body.result?.tools?.map((t) => t.name)) === JSON.stringify(ACTS));
+    check('its run is given no Conductor tools but the Actions ones', !(devRun.options.allowedTools ?? []).some((t) => /hand_off|start_helper|list_helpers/.test(t)) && (devRun.options.allowedTools ?? []).includes('mcp__conductor__actions_list') && !(devRun.prompts[0] ?? '').includes(HAND_OFF_LINE));
     const handed = await mcp(dev1.id, 'tools/call', { name: 'hand_off', arguments: { summary: 'Done.' } });
     check('and calling hand_off anyway is refused: there is no one to hand off to', handed.body.result?.isError === true && /No agent waits for you/.test(handed.body.result.content?.[0]?.text ?? ''));
     // Even with an agent wired to wait for it, which the stack's own screens never do.
     fixture('o128_after', orchJob, { projectId: opid, role: 'after', status: 'queued', dependsOn: [dev1.id], autonomy: DEFAULT_AUTONOMY });
-    check('wired so another agent waits for the helper, it still has no hand_off', sup.toolAccess(dev1.id).handOff === false && JSON.stringify((await mcp(dev1.id, 'tools/list')).body.result?.tools) === '[]');
+    check('wired so another agent waits for the helper, it still has no hand_off', sup.toolAccess(dev1.id).handOff === false && JSON.stringify((await mcp(dev1.id, 'tools/list')).body.result?.tools?.map((t) => t.name)) === JSON.stringify(ACTS));
     check("and the orchestrator's own wait is not a hand-off either", sup.toolAccess(orchId).handOff === false);
     const said128 = (agentId: string, text: string) => eventLog().emit({ projectId: opid, jobId: orchJob, agentId }, { kind: 'text', text });
 
@@ -8354,7 +8377,7 @@ async function main(): Promise<void> {
     sup.pump();
     const first = await runOf('the job_s30_dev prompt');
     check('a built-in persona nobody edited runs as it ships, not as the launch copy', JSON.stringify(first?.options.systemPrompt) === JSON.stringify(append(DEV.systemPrompt.trim())) && JSON.stringify(first?.options.skills ?? []) === JSON.stringify(DEV.skills), JSON.stringify(first?.options.systemPrompt).slice(0, 120));
-    check('the first run has what was set', first?.options.permissionMode === 'default' && first.options.effort === 'low' && JSON.stringify(first.options.allowedTools) === '["Read"]' && JSON.stringify(first.options.disallowedTools) === '[]');
+    check('the first run has what was set', first?.options.permissionMode === 'default' && first.options.effort === 'low' && own(first.options.allowedTools ?? []) === 'Read' && JSON.stringify(first.options.disallowedTools) === '[]');
     await until(() => getAgent(db, 's30_dev')?.status === 'working');
 
     const live = await autonomyOf('s30_dev', { mode: 'acceptEdits', effort: 'high' });
@@ -8381,7 +8404,7 @@ async function main(): Promise<void> {
     first?.finish({ cost: 0, reason: 'completed' });
     const second = await again('s30_dev', 'the second run 176');
     check('the next run carries the mode and effort', second?.options.permissionMode === 'acceptEdits' && second.options.effort === 'high', JSON.stringify([second?.options.permissionMode, second?.options.effort]));
-    check('and the tools changed mid-run', JSON.stringify(second?.options.allowedTools) === '["Read","Bash"]' && JSON.stringify(second?.options.disallowedTools) === '["WebFetch"]', JSON.stringify([second?.options.allowedTools, second?.options.disallowedTools]));
+    check('and the tools changed mid-run', own(second?.options.allowedTools ?? []) === 'Read,Bash' && JSON.stringify(second?.options.disallowedTools) === '["WebFetch"]', JSON.stringify([second?.options.allowedTools, second?.options.disallowedTools]));
     check('and the persona as Settings has it now: its prompt trimmed, its skills without repeats', JSON.stringify(second?.options.systemPrompt) === JSON.stringify(append('EDITED DEV 176')) && JSON.stringify(second?.options.skills) === '["tdd","pdf"]', JSON.stringify([second?.options.systemPrompt, second?.options.skills]));
     check("but not the persona's model or tools: those stay the agent's own", second?.options.model === 'opus' && getAgent(db, 's30_dev')?.model === 'opus' && second.options.allowedTools?.includes('Bash') === true, String(second?.options.model));
     check('the row keeps its launch copy, to fall back to', JSON.stringify(getAgentPersona(db, 's30_dev')) === JSON.stringify({ persona: 'developer', systemPrompt: 'LAUNCH COPY 176', skills: ['launch-skill'] }), JSON.stringify(getAgentPersona(db, 's30_dev')));

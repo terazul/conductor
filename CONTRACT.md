@@ -200,6 +200,28 @@ path; and precedence is `deny` > `defer` > `ask` > `allow`.
 because Amendment 148 was published first from another session. Their commit messages keep the
 old numbers.*
 
+### Amendment 225 — **Actions on 3, letters for Metrics, Settings and Diagnostics, and every agent's Actions tools**
+
+Asked 30 Nov: *"put actions between (2) Project and (3) Agent and renumber them on the top menu. Add a skill to
+every agent to be able to manage/interact with ACTIONS and TODOs built into the conductor. make (9) settings =>
+(s) settings, (0) diagnostics => (d) diagnostics, (8) metrics => (m) metrics."*
+
+Keys and order (lib/screens.ts): Fleet `1`, Project `2`, **Actions `3`** (order 25), Agent `4`, Needs you `5`,
+Files `6`, Preview `7`, Branches `8`, **Metrics `m`**, Notes `n`, Repeating `r`, **Settings `s`**, **Diagnostics
+`d`**. The keys are main.tsx's as before: not with ⌘, Ctrl or Alt, and not while typing in a field, so Files' ⌘S
+and Needs You's own `a`, `e`, `o`, `j`, `k` are untouched. Amendment 224's `t` for Actions is gone. The navigator's
+sections, as asked the turn before, are alphabetical: Actions, Agents, Files, Needs you.
+
+The "skill" is a set of tools, the same on every engine, rather than a Claude Code skill, which only Claude reads.
+Every agent's run has five Actions tools from its `/mcp/agents/:agentId` endpoint (Claude, allowed outright; Codex,
+its `conductor` MCP server, always on; in-process for Copilot and OpenRouter): `actions_list` (every group, or one
+in full), `action_add` (to a group by name, made if not there), `action_update` (name, description and priority
+while New or Assigned, as on the screen, and Hold), with Amendment 224's `action_next` and `action_close`. An agent
+neither deletes nor gives work to an agent: those stay the user's. So every agent's tool list has these five after
+its own, and an agent with no helpers and no hand-off, which had no Conductor tools before, has these. As every run
+has them, work given to a working agent is told it at once, mid-turn; only an agent that has not run yet is told
+after its first turn. `hasActionWork` is gone.
+
 ### Amendment 224 — **Actions: a project's groups of things to do, given to an agent**
 
 Asked 29 Nov: *"add to each project, a major section, similar to AGENTS and NEEDS YOU and FILES, that is

@@ -75,6 +75,6 @@ export function dropOrder(items: readonly Pick<ActionItem, 'id'>[], dragged: str
 /** What the screen says of where an assignment went. */
 export function toldWords(told: 'sent' | 'when done' | 'not told', detail?: string): string {
   if (told === 'sent') return 'Given, and the agent was told.';
-  if (told === 'when done') return 'Given. The agent is told when its turn ends.';
+  if (told === 'when done') return 'Given. The agent has not started yet: it is told after its first turn.';
   return `Given, but the agent could not be told${detail ? `: ${detail}` : ''}.`;
 }

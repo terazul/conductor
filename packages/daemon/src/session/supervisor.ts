@@ -29,6 +29,7 @@ import { resolve } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type {
+  ActionItem,
   Agent,
   AgentStatus,
   AgentSpec,
@@ -95,7 +96,7 @@ import { rerunNote, rerunStatusNote } from './rerun.js';
 import { recordRunEnd } from './metrics.js';
 import type { AgentBackend } from './backend.js';
 import { createBackend } from './backends/index.js';
-import { closeAction, hasActionWork, nextAction, type NextAction } from './actions.js';
+import { actionsText, agentAddAction, agentUpdateAction, closeAction, nextAction, type NextAction } from './actions.js';
 import { decideRetry, modelWaitNote, onRetryDue, retryBook, retryNote, type ApiFailure } from './retry.js';
 import { onOutageResume, outages, type ResumeAnswer } from './outage.js';
 import {
@@ -1237,8 +1238,8 @@ export class Supervisor implements AgentControl {
         helperCap: agent.helperCap ?? 0,
         handOff: this.#hasWaiters(agent),
         ...this.#rolesScope(agent),
-        // Its Actions' tools, while it has some to do (Amendment 224).
-        ...(hasActionWork(this.#db, agent.id) ? { actions: true } : {}),
+        // The Actions tools: every agent's (Amendment 225).
+        actions: true,
         model: agent.model,
         autonomy: this.#autonomyFor(agentId),
         spentUsd: agent.costUsd,
@@ -1777,7 +1778,7 @@ export class Supervisor implements AgentControl {
           helperCap: agent.helperCap ?? 0,
           handOff: this.#hasWaiters(agent),
           ...this.#rolesScope(agent),
-          ...(hasActionWork(this.#db, agent.id) ? { actions: true } : {}),
+          actions: true,
         }
       : {};
   }
@@ -1785,20 +1786,16 @@ export class Supervisor implements AgentControl {
   // ── Actions given to an agent (Amendment 224) ───────────────────────────────
 
   /**
-   * Tell an agent it has Actions to do. Its run's tools are fixed when the run starts, so an agent
-   * mid-turn is told when that turn ends (a `done` message, Amendment 157), with `action_next` and
-   * `action_close` then in its next run; any other is sent it now, which starts its next turn. An
-   * agent that has never run is told after its first turn.
+   * Tell an agent it has Actions to do. Every run has the Actions tools (Amendment 225), so a working
+   * agent is told now, mid-turn, and any other is sent it now, which starts its next turn. An agent
+   * that has never run is told after its first turn (a `done` message, Amendment 157).
    */
   giveActions(agentId: string, text: string): 'sent' | 'when done' {
-    const runner = this.#runners.get(agentId);
-    if (!runner?.isLive) {
-      try {
-        this.sendMessage(agentId, text, true);
-        return 'sent';
-      } catch (err) {
-        if (!/cannot receive messages yet/.test(thrown(err))) throw err;
-      }
+    try {
+      this.sendMessage(agentId, text, true);
+      return 'sent';
+    } catch (err) {
+      if (!/cannot receive messages yet/.test(thrown(err))) throw err;
     }
     insertScheduled(this.#db, agentId, null, text, 'done', true);
     broadcastScheduled(this.#db);
@@ -1817,6 +1814,29 @@ export class Supervisor implements AgentControl {
     const closed = closeAction(this.#db, agentId, ref, summary);
     this.#pushActions(agentId);
     return closed;
+  }
+
+  /** `actions_list` (Amendment 225): the agent's project's Actions in words. */
+  actionsList(agentId: string, group: unknown): string {
+    return actionsText(this.#db, agentId, group, (id) => {
+      const a = getAgent(this.#db, id);
+      return a ? a.name || a.role : 'a removed agent';
+    });
+  }
+
+  /** `action_add` (Amendment 225): an item added by an agent, as you would on the screen. */
+  actionAdd(agentId: string, args: Record<string, unknown>): ReturnType<typeof agentAddAction> {
+    const added = agentAddAction(this.#db, agentId, args);
+    this.#pushActions(agentId);
+    return added;
+  }
+
+  /** `action_update` (Amendment 225): an item changed by an agent; another agent working on one it held is told. */
+  actionUpdate(agentId: string, args: Record<string, unknown>): ActionItem {
+    const { item, stopped } = agentUpdateAction(this.#db, agentId, args);
+    this.#pushActions(agentId);
+    if (stopped && stopped !== agentId) this.tellActions([stopped], `#${item.number} ${item.name} was put on hold. Stop working on it; call action_next for what is left, if anything.`);
+    return item;
   }
 
   #pushActions(agentId: string): void {
@@ -2706,8 +2726,8 @@ export class Supervisor implements AgentControl {
         helperCap: agent.helperCap ?? 0,
         handOff: this.#hasWaiters(agent),
         ...this.#rolesScope(agent),
-        // Its Actions' tools, while it has some to do (Amendment 224).
-        ...(hasActionWork(this.#db, agent.id) ? { actions: true } : {}),
+        // The Actions tools: every agent's (Amendment 225).
+        actions: true,
         model: agent.model,
         autonomy: this.#autonomyFor(agentId),
         spentUsd: agent.costUsd,

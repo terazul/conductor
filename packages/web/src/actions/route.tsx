@@ -1,7 +1,7 @@
 /**
  * Actions (Amendment 224): a project's named groups of things to do, and the agent each is given to.
  *
- *   order 83 · hotkey t (for to-do: a is Needs You's allow always). Registered by main.tsx's `./＊/route.tsx` glob, like every screen.
+ *   order 25 · hotkey 3: between Project and Agent on the top bar (Amendment 225). Registered by main.tsx's `./＊/route.tsx` glob, like every screen.
  *
  * `#actions?projectId=…&groupId=…`: the project, else the one last opened, else the first; the group,
  * else the first by name. The navigator's Actions section opens it on a group.
@@ -470,7 +470,7 @@ function Actions() {
 export const screen: ScreenDef = {
   id: 'actions',
   label: 'Actions',
-  hotkey: 't',
-  order: 83,
+  hotkey: '3',
+  order: 25,
   Component: Actions,
 };

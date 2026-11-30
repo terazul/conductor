@@ -3,7 +3,7 @@
  * and errors, in total and per model, over today, 7 days or all of it, for every project or
  * one (Amendment 136), with each day's cost drawn above the day table (Amendment 170).
  *
- *   order 80 · hotkey 8. Registered by main.tsx's `./＊/route.tsx` glob, like every screen.
+ *   order 80 · hotkey m (8 until Amendment 225). Registered by main.tsx's `./＊/route.tsx` glob, like every screen.
  *
  * WHERE THE NUMBERS COME FROM. The daemon keeps a history of its own, one row per day,
  * engine and model, added to as results arrive (session/metrics.ts). It is not built from
@@ -411,7 +411,7 @@ function Th({ c }: { c: Column }) {
 export const screen: ScreenDef = {
   id: 'metrics',
   label: 'Metrics',
-  hotkey: '8',
+  hotkey: 'm',
   order: 80,
   Component: Metrics,
 };

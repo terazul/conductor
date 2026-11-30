@@ -368,14 +368,6 @@ export function unassignActions(db: Db, target: { groupId?: string; itemId?: str
   return told;
 }
 
-/** Whether the agent has a group, or an item not yet closed: what gives it `action_next` and `action_close`. */
-export function hasActionWork(db: Db, agentId: string): boolean {
-  return (
-    row(db.prepare('SELECT 1 AS x FROM action_groups WHERE agent_id = ? LIMIT 1').get(agentId)) !== undefined ||
-    row(db.prepare("SELECT 1 AS x FROM action_items WHERE agent_id = ? AND status IN ('assigned', 'active', 'hold') LIMIT 1").get(agentId)) !== undefined
-  );
-}
-
 // ── what the agent's tools do ───────────────────────────────────────────────
 
 export type NextAction =
@@ -427,4 +419,68 @@ export function closeAction(db: Db, agentId: string, ref: unknown, summary: unkn
   const g = groupRow(db, r.group_id)!;
   const left = itemRows(db, g.id).filter((i) => i.status !== 'closed').length;
   return { item: getActionItem(db, r.id)!, group: g.name, left };
+}
+
+// ── what every agent can do (Amendment 225) ─────────────────────────────────
+/*
+ * Every agent can read its project's Actions, add to them and change them, as you can on the screen,
+ * with the same rules: a name, description or priority only while New or Assigned. Deleting and giving
+ * work to an agent stay yours.
+ */
+
+function projectOf(db: Db, agentId: string): string {
+  const r = row<{ project_id: string }>(db.prepare('SELECT project_id FROM agents WHERE id = ?').get(agentId));
+  if (!r) throw new ActionError('no such agent', 404);
+  return r.project_id;
+}
+
+/** One of the agent's project's items, by its #. */
+function itemByNumber(db: Db, agentId: string, ref: unknown): ItemRow {
+  const n = typeof ref === 'number' ? ref : typeof ref === 'string' && /^#?\d+$/.test(ref.trim()) ? Number(ref.trim().replace('#', '')) : NaN;
+  if (!Number.isInteger(n)) throw new ActionError('number is the Action\'s #, like 12');
+  const r = row<ItemRow>(db.prepare('SELECT * FROM action_items WHERE project_id = ? AND number = ?').get(projectOf(db, agentId), n));
+  if (!r) throw new ActionError(`there is no Action #${n} in your project`, 404);
+  return r;
+}
+
+/** The agent's project's Actions in words: every group, or one group in full with descriptions and close summaries. */
+export function actionsText(db: Db, agentId: string, group: unknown, agentName: (id: string) => string): string {
+  const projectId = projectOf(db, agentId);
+  const groups = projectActions(db, projectId);
+  if (groups.length === 0) return "This project has no Actions yet. Add one with action_add.";
+  const who = (id: string | undefined) => (id ? (id === agentId ? 'you' : agentName(id)) : null);
+  const line = (i: ActionItem) =>
+    `  #${i.number} [${i.status}] P${i.priority} ${i.name}${who(i.agentId) ? ` (${who(i.agentId)})` : ''}`;
+  const head = (g: ActionGroup) => {
+    const closed = g.items.filter((i) => i.status === 'closed').length;
+    return `${g.name}: ${g.status}, ${closed}/${g.items.length} closed${who(g.agentId) ? `, given to ${who(g.agentId)}` : ''}`;
+  };
+  if (typeof group === 'string' && group.trim()) {
+    const g = groups.find((x) => byName.compare(x.name, group.trim()) === 0);
+    if (!g) throw new ActionError(`there is no group called ${group.trim()}: the groups are ${groups.map((x) => x.name).join(', ')}`, 404);
+    const items = g.items.map((i) =>
+      [line(i), i.description ? `     ${i.description.replace(/\n/g, '\n     ')}` : null, i.closeSummary ? `     closed: ${i.closeSummary}` : null]
+        .filter(Boolean)
+        .join('\n'),
+    );
+    return [head(g), ...(items.length > 0 ? items : ['  (no items)'])].join('\n');
+  }
+  return groups.map((g) => [head(g), ...g.items.map(line)].join('\n')).join('\n\n');
+}
+
+/** Add an item to a group of the agent's project, by the group's name; a group not there yet is made. */
+export function agentAddAction(db: Db, agentId: string, args: Record<string, unknown>): { item: ActionItem; group: string; made: boolean } {
+  const projectId = projectOf(db, agentId);
+  const name = actionName(args['group'], 'a group name');
+  let g = rows<GroupRow>(db.prepare('SELECT * FROM action_groups WHERE project_id = ?').all(projectId)).find((x) => byName.compare(x.name, name) === 0);
+  const made = !g;
+  if (!g) g = groupRow(db, addActionGroup(db, projectId, name).id)!;
+  const item = addActionItem(db, g.id, { name: args['name'], description: args['description'], priority: args['priority'] });
+  return { item, group: g.name, made };
+}
+
+/** Change one of the agent's project's items, by its #: its name, description, priority, or Hold. */
+export function agentUpdateAction(db: Db, agentId: string, args: Record<string, unknown>): { item: ActionItem; stopped: string | null } {
+  const r = itemByNumber(db, agentId, args['number']);
+  return updateActionItem(db, r.id, { name: args['name'], description: args['description'], priority: args['priority'], held: args['hold'] });
 }

@@ -36,7 +36,11 @@ export const HAND_OFF = 'hand_off';
 /** Amendment 224: the Actions an agent is given, worked one at a time. */
 export const ACTION_NEXT = 'action_next';
 export const ACTION_CLOSE = 'action_close';
-const ACTION_TOOLS = new Set([ACTION_NEXT, ACTION_CLOSE]);
+/** Amendment 225: every agent reads its project's Actions, adds to them and changes them. */
+export const ACTIONS_LIST = 'actions_list';
+export const ACTION_ADD = 'action_add';
+export const ACTION_UPDATE = 'action_update';
+const ACTION_TOOLS = new Set([ACTIONS_LIST, ACTION_ADD, ACTION_UPDATE, ACTION_NEXT, ACTION_CLOSE]);
 
 export const MCP_TOOLS = [
   {
@@ -72,6 +76,51 @@ export const MCP_TOOLS = [
         summary: { type: 'string', description: 'What the next agents need from your work, said in full.' },
       },
       required: ['summary'],
+    },
+  },
+  {
+    name: ACTIONS_LIST,
+    description:
+      "This project's Actions: its to-do list, in named groups, kept in Conductor and shown to the user on the Actions " +
+      'screen. Each item has a #, a status (new, assigned, active, hold, closed), a priority (P1 highest to P5 lowest) and ' +
+      'the agent it is given to. Give a group to see it in full, with descriptions and what was done on closed ones.',
+    inputSchema: {
+      type: 'object',
+      properties: { group: { type: 'string', description: 'A group name, to see that group in full. Optional.' } },
+    },
+  },
+  {
+    name: ACTION_ADD,
+    description:
+      "Add a to-do to this project's Actions, at the end of a group, by the group's name; a group that is not there yet is " +
+      'made. Use it for work you find that should be done but is not yours to do now, or when the user asks you to add one. ' +
+      'If the group is given to an agent, the item is given to it too.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        group: { type: 'string', description: 'The group to add it to, by name.' },
+        name: { type: 'string', description: 'What to do, in a line.' },
+        description: { type: 'string', description: 'The detail: what done looks like, the files, anything to know. Optional.' },
+        priority: { type: 'integer', minimum: 1, maximum: 5, description: '1 is the highest, 5 the lowest; 3 when not given.' },
+      },
+      required: ['group', 'name'],
+    },
+  },
+  {
+    name: ACTION_UPDATE,
+    description:
+      "Change one of this project's Actions by its #: its name, description or priority (only while it is new or assigned), " +
+      'or put it on hold and take it off. Closing is action_close, for your own; deleting and giving work to an agent are the user\'s.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        number: { type: 'integer', description: "The Action's #." },
+        name: { type: 'string' },
+        description: { type: 'string' },
+        priority: { type: 'integer', minimum: 1, maximum: 5 },
+        hold: { type: 'boolean', description: 'true puts it on hold; false takes it off.' },
+      },
+      required: ['number'],
     },
   },
   {
@@ -118,7 +167,7 @@ export interface ToolAccess {
   handOff?: boolean;
   /** Amendment 128: the roles its `start_helper` may name. Absent or empty: an ordinary orchestrator, with no role. */
   roles?: readonly ToolRole[];
-  /** Amendment 224: it has Actions to do, so it gets `action_next` and `action_close`. */
+  /** Amendment 224, 225: the Actions tools. Every agent has them (`Supervisor.toolAccess`). */
   actions?: boolean;
 }
 
@@ -221,6 +270,15 @@ export function callTool(agentId: string, name: string, args: Record<string, unk
         `Handed off. ${waiting.join(' and ')} will start once your turn ends, and will be told your summary first. ` +
           'End your turn now if you have nothing else to do.',
       );
+    }
+    if (name === ACTIONS_LIST) return text(supervisor().actionsList(agentId, args['group']));
+    if (name === ACTION_ADD) {
+      const { item, group, made } = supervisor().actionAdd(agentId, args);
+      return text(`Added #${item.number} ${item.name} to ${made ? 'the new group ' : ''}${group}, ${item.status}.`);
+    }
+    if (name === ACTION_UPDATE) {
+      const item = supervisor().actionUpdate(agentId, args);
+      return text(`#${item.number} ${item.name} is ${item.status}, P${item.priority}.`);
     }
     if (name === ACTION_NEXT) {
       const next = supervisor().actionNext(agentId);
