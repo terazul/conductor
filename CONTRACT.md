@@ -200,6 +200,19 @@ path; and precedence is `deny` > `defer` > `ask` > `allow`.
 because Amendment 148 was published first from another session. Their commit messages keep the
 old numbers.*
 
+### Amendment 223 — **Codex: allow always on a command**
+
+Asked 29 Nov: *"why does the chatgpt agents keep asking for permission to do bash commands?"* Codex runs
+commands in its workspace sandbox and asks only to leave it, but it keeps `.git` read-only whatever the
+writable roots say (checked with codex-cli 0.171: the worktree's git dir, the common `.git` and a
+permission profile granting it all stay read-only), so every `git commit` asked, and Amendment 221 made
+each approval one-time. Now a Codex shell approval offers **Allow always** with the prefix Codex proposed
+(`proposedExecpolicyAmendment`, `["git","commit"]` → `Bash(git commit:*)`), or the exact command, saved
+as a project rule like Claude's. The Arbiter matches a Codex command with `toolRuleFor`, so every part of
+the line must be covered (`git commit -m x && git push` still asks), and only Bash rules count: a Codex
+file change asks outside its folders, and stays one-time. The command shown and matched is the script
+inside `bash -lc '…'` (`codexScript`). Codex agents still carry no tool rules of their own.
+
 ### Amendment 221 — **Codex agents via ChatGPT subscription**
 
 Conductor registers a Codex provider alongside the existing engines. The daemon owns

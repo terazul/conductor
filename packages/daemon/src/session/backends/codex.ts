@@ -1,5 +1,5 @@
 /** Run Conductor agents on Codex using the daemon user's ChatGPT subscription. */
-import type { Autonomy, CodexUsageResponse, CodexUsageWindow, EventPayload } from '@conductor/shared';
+import type { Autonomy, CodexUsageResponse, CodexUsageWindow, EventPayload, PermissionSuggestion } from '@conductor/shared';
 import { arbiter } from '../../arbiter/index.js';
 import { broadcastSpend } from '../../daily.js';
 import type { Db } from '../../db/index.js';
@@ -73,6 +73,56 @@ export async function codexModels(): Promise<ProviderModel[]> {
     cursor = next;
   } while (cursor);
   return [...models.values()];
+}
+
+/** A shell line's words, POSIX quoting undone, or null when a quote is left open. */
+function shellWords(line: string): string[] | null {
+  const words: string[] = [];
+  let word = '';
+  let inWord = false;
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]!;
+    const next = line[i + 1];
+    if (quote === "'") {
+      if (c === "'") quote = null;
+      else word += c;
+    } else if (quote === '"') {
+      if (c === '"') quote = null;
+      else if (c === '\\' && next !== undefined && '"\\$`'.includes(next)) word += line[++i];
+      else word += c;
+    } else if (/\s/.test(c)) {
+      if (inWord) words.push(word);
+      word = '';
+      inWord = false;
+    } else {
+      inWord = true;
+      if (c === "'" || c === '"') quote = c;
+      else if (c === '\\' && next !== undefined) word += line[++i];
+      else word += c;
+    }
+  }
+  if (quote) return null;
+  if (inWord) words.push(word);
+  return words;
+}
+
+/** The script of `bash -lc '<script>'`, the way Codex runs a model's command; any other command as it is. */
+export function codexScript(command: string): string {
+  const words = shellWords(command);
+  return words?.length === 3 && /^(?:\S*\/)?(?:ba|z)?sh$/.test(words[0]!) && /^-l?c$/.test(words[1]!) ? words[2]! : command;
+}
+
+/**
+ * The "allow always" rule offered for a shell approval: the command prefix Codex proposed
+ * (`["git", "commit"]` → `git commit:*`), or the exact command when it proposed none, or
+ * one a rule can't spell. Saved for the project, so the next `git commit` doesn't ask.
+ */
+export function codexSuggestions(command: string, proposed: unknown): PermissionSuggestion[] {
+  const prefix = Array.isArray(proposed) && proposed.length && proposed.every((w) => typeof w === 'string' && /^[\w@%+=:,./-]+$/.test(w))
+    ? `${proposed.join(' ')}:*` : command.trim();
+  if (!prefix) return [];
+  return [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: prefix }], behavior: 'allow', destination: 'session' }];
 }
 
 export function codexAutonomyProblem(autonomy: Autonomy): string | null {
@@ -286,20 +336,22 @@ export class CodexBackend implements AgentBackend {
       return;
     }
     const call = this.#items.get(itemId);
-    const command = string(params.command) || string(call?.input.command);
+    const command = codexScript(string(params.command) || string(call?.input.command));
     const input = shell ? { command, ...(params.reason ? { description: string(params.reason) } : {}) } : call?.input;
     if (this.#stopping || params.networkApprovalContext || params.grantRoot || !input || (shell && !command)) {
       client.reply(id, { decision: 'decline' });
       return;
     }
-    const result = await this.#ask(shell ? 'Bash' : 'Edit', itemId, input, string(params.cwd));
+    // A file change outside the sandbox is approved once; only a command earns a rule.
+    const suggestions = shell ? codexSuggestions(command, params.proposedExecpolicyAmendment) : [];
+    const result = await this.#ask(shell ? 'Bash' : 'Edit', itemId, input, string(params.cwd), suggestions);
     const allowed = result.behavior === 'allow' && !Object.keys(result.updatedInput ?? {}).length && !this.#stopping;
     client.reply(id, { decision: allowed ? 'accept' : 'decline' });
   }
 
-  #ask(toolName: string, toolUseId: string, input: Json, cwd?: string) {
+  #ask(toolName: string, toolUseId: string, input: Json, cwd?: string, suggestions: PermissionSuggestion[] = []) {
     return arbiter().requestPermission({
-      agentId: this.agentId, toolName, toolUseId, input, cwd: cwd || this.#scope.worktreePath, signal: this.#asks.signal,
+      agentId: this.agentId, toolName, toolUseId, input, cwd: cwd || this.#scope.worktreePath, suggestions, signal: this.#asks.signal,
     });
   }
 
