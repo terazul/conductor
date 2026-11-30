@@ -814,6 +814,16 @@ console.log('\n15 · an engine other than Claude (Amendment 80)');
   check('Codex maps the plan preset to its read-only sandbox and uses subscription tokens', codex.every((s) => s.provider === 'codex' && s.autonomy.mode === 'plan' && s.autonomy.budgetTokens === 80_000 && s.autonomy.budgetUsd === null));
   check('Codex leaves out generated Conductor tool rules and helper tools', codex.every((s) => !s.autonomy.allowedTools.length && !s.autonomy.disallowedTools.length && !s.helpers));
 
+  // Amendment 228: a ChatGPT orchestrator starts helpers, on a second ChatGPT model if you choose one.
+  const codexCaps = { ...copilotCaps, planMode: true, helperTools: true };
+  const orchestrating = specsOn(base, { provider: 'codex', caps: codexCaps, model: 'gpt-big', budgetTokens: 80_000, helperModel: 'gpt-small' });
+  const lead = orchestrating.find((x) => x.role === 'developer');
+  check('Codex keeps an orchestrator\'s helpers now that it can start them', lead?.helpers === 2, JSON.stringify(lead));
+  check('and sends the helpers\' model only to an agent that has helpers', lead?.helperModel === 'gpt-small' && orchestrating.filter((x) => !x.helpers).every((x) => !('helperModel' in x)), JSON.stringify(orchestrating.map((x) => [x.role, x.helpers, x.helperModel])));
+  check('the same model as the orchestrator, or none chosen, sends none', specsOn(base, { provider: 'codex', caps: codexCaps, model: 'gpt-big', budgetTokens: 1, helperModel: 'gpt-big' }).every((x) => !('helperModel' in x)) && specsOn(base, { provider: 'codex', caps: codexCaps, model: 'gpt-big', budgetTokens: 1 }).every((x) => !('helperModel' in x)));
+  check('and never listed roles: Codex has plain helpers only', specsOn(base.map((x) => (x.helpers ? { ...x, helperRoles: [{ id: 'developer', model: 'm', autonomy: x.autonomy }] } : x)), { provider: 'codex', caps: codexCaps, model: 'gpt-big', budgetTokens: 1 }).every((x) => !('helperRoles' in x)));
+  check('Spawn offers the helpers\' model on Codex once a row has helpers', /codex && Object\.values\(helpers\)\.some\(\(n\) => n > 0\)/.test(readFileSync(new URL('./route.tsx', import.meta.url), 'utf8')) && /same as the orchestrator/.test(readFileSync(new URL('./route.tsx', import.meta.url), 'utf8')));
+
   const unattended = specsOn(
     base.map((s) => ({ ...s, autonomy: { ...s.autonomy, mode: 'dontAsk' } })),
     { provider: 'codex', caps: { ...copilotCaps, planMode: true, helperTools: false }, model: 'gpt-test', budgetTokens: null },

@@ -339,14 +339,29 @@ function parseAgentSpec(entry: unknown): AgentSpec {
   if (helperRoles.length > 0 && helpers === 0) {
     throw new Error(`agent ${role}: helperRoles are the roles it may start, so helpers must be above 0`);
   }
+  // The model its plain helpers run on (Amendment 228): a second model of its engine, checked with its list.
+  const rawHelperModel = e['helperModel'];
+  if (rawHelperModel !== undefined && rawHelperModel !== null && typeof rawHelperModel !== 'string') {
+    throw new Error(`agent ${role}: helperModel is a model id`);
+  }
+  const helperModel = typeof rawHelperModel === 'string' ? rawHelperModel.trim() : '';
+  if (helperModel && helpers === 0) throw new Error(`agent ${role}: helperModel is for its helpers, so helpers must be above 0`);
+  if (helperModel && helperRoles.length > 0) throw new Error(`agent ${role}: an orchestrated stack's helpers run on their roles' models, so leave helperModel out`);
+  // Claude's is checked against Claude's list here; another engine's in checkProviderModels.
+  const helperRefused = helperModel && provider === 'claude' ? refusal(helperModel) : null;
+  if (helperRefused) throw new Error(`agent ${role}, its helpers' model: ${helperRefused}`);
   let autonomy: Autonomy;
   try {
     autonomy = autonomyFor(provider, e['autonomy']);
     if (provider === 'codex' && isReadOnlyRole(role) && autonomy.mode !== 'plan') {
       throw new Error('Codex reading roles require read-only mode.');
     }
-    if (provider === 'codex' && (helpers > 0 || [e['dependsOnRoles'], e['feeds']].some((v) => Array.isArray(v) && v.length))) {
-      throw new Error('Codex agents must run independently. Choose a setup without helpers or agent dependencies.');
+    // Codex orchestrates with plain helpers (Amendment 228), not an orchestrated stack, and waits for no one.
+    if (provider === 'codex' && [e['dependsOnRoles'], e['feeds']].some((v) => Array.isArray(v) && v.length)) {
+      throw new Error('Codex agents run without agent dependencies. Choose a setup without them; an orchestrator with helpers is fine.');
+    }
+    if (provider === 'codex' && helperRoles.length > 0) {
+      throw new Error('Codex orchestrates with plain helpers, not listed roles. Choose helpers, and a model for them.');
     }
   } catch (err) {
     throw new Error(`agent ${role}: ${(err as Error).message}`);
@@ -361,6 +376,7 @@ function parseAgentSpec(entry: unknown): AgentSpec {
       : [],
     autonomy,
     ...(helpers > 0 ? { helpers } : {}),
+    ...(helperModel ? { helperModel } : {}),
     ...parsePersona(role, e),
     ...(provider !== 'claude' ? { provider } : {}),
     ...(helperRoles.length > 0 ? { helperRoles } : {}),
@@ -412,6 +428,11 @@ async function checkProviderModels(specs: AgentSpec[]): Promise<void> {
     const list = await providerModels(spec.provider, backendFor(spec.provider));
     const refused = providerModelRefusal(list, spec.model);
     if (refused) throw new Error(`agent ${spec.role}: ${refused}`);
+    // The model its helpers run on (Amendment 228).
+    if (spec.helperModel) {
+      const why = providerModelRefusal(list, spec.helperModel);
+      if (why) throw new Error(`agent ${spec.role}, its helpers' model: ${why}`);
+    }
     // And the models of the roles it may start (Amendment 128).
     for (const r of spec.helperRoles ?? []) {
       const why = providerModelRefusal(list, r.model);

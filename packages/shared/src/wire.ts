@@ -363,6 +363,12 @@ export interface AgentSpec {
    */
   helpers?: number;
   /**
+   * Amendment 228. The model this orchestrator's helpers run on, a second model of its own engine:
+   * on Codex, another ChatGPT model, so the orchestrator plans on one and its helpers do the work on
+   * another. Needs `helpers` above 0. Absent: they run on its own `model`, as they always did.
+   */
+  helperModel?: string;
+  /**
    * From its persona (Amendment 68). `persona` is the persona's id, for the record.
    * `systemPrompt` is appended to Claude Code's own; `skills` are the skills its session
    * may use, preloaded — absent means Claude Code's defaults. All three are kept on the

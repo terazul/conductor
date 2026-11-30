@@ -115,6 +115,7 @@ import {
   agentsForJob,
   getAgentBrief,
   getAgentProvider,
+  getHelperModel,
   getAgentPersona,
   getHandoff,
   getRerunPending,
@@ -3975,7 +3976,12 @@ async function main(): Promise<void> {
     codexRuntime.client = async () => ({
       call: async (method, params) => {
         if (method === 'account/read') return { account: { type: account } };
-        if (method === 'model/list') return { data: [{ model: 'gpt-test', displayName: 'GPT Test', supportedReasoningEfforts: [{ reasoningEffort: 'low' }] }] };
+        if (method === 'model/list') {
+          return { data: [
+            { model: 'gpt-test', displayName: 'GPT Test', supportedReasoningEfforts: [{ reasoningEffort: 'low' }] },
+            { model: 'gpt-mini', displayName: 'GPT Mini', supportedReasoningEfforts: [{ reasoningEffort: 'low' }] },
+          ] };
+        }
         codexCalls.push({ method, params: (params ?? {}) as Record<string, unknown> });
         if (method === 'thread/start' || method === 'thread/resume') return { thread: { id: `th_${codexCalls.length}` } };
         if (method === 'turn/start') return { turn: { id: `tu_${codexCalls.length}` } };
@@ -4036,6 +4042,35 @@ async function main(): Promise<void> {
         asks.thread?.['sandbox'] === 'workspace-write' && asks.turn?.['approvalPolicy'] === 'on-request' && (asks.turn?.['sandboxPolicy'] as { type?: string } | undefined)?.type === 'workspaceWrite',
         JSON.stringify(asks.turn),
       );
+      // A ChatGPT orchestrator hands work to helpers on a second ChatGPT model (Amendment 228).
+      const orchJob = await send<{ agents?: Agent[]; detail?: string }>('POST', '/api/jobs', {
+        ...codexJob, agents: [{ ...codexJob.agents[0], role: 'architect', autonomy: { ...DEFAULT_AUTONOMY }, helpers: 2, helperModel: 'gpt-mini' }],
+      });
+      const orchId = orchJob.body.agents?.[0]?.id ?? '~';
+      check('Codex launches an orchestrator with helpers, on a second model for them', orchJob.status === 201 && getHelperModel(db, orchId) === 'gpt-mini', `${orchJob.status} ${orchJob.body.detail ?? ''}`);
+      check('its tools include start_helper and list_helpers, beside the Actions ones', ['start_helper', 'list_helpers', ...ACTS].every((t) => toolsFor(sup.toolAccess(orchId)).some((x) => x.name === t)));
+      const startedHelper = callTool(orchId, 'start_helper', { task: 'Write the README section.', name: 'docs' });
+      const cxHelper = helpersOf(db, orchId)[0];
+      check('a helper it starts runs on Codex, on the helpers\' model, not its own', !startedHelper.isError && cxHelper?.provider === 'codex' && cxHelper.model === 'gpt-mini', JSON.stringify([startedHelper.content[0]?.text, cxHelper?.provider, cxHelper?.model]));
+      const unlisted = await send<{ detail?: string }>('POST', '/api/jobs', {
+        ...codexJob, agents: [{ ...codexJob.agents[0], autonomy: { ...DEFAULT_AUTONOMY }, helpers: 1, helperModel: 'gpt-nope' }],
+      });
+      check('a helpers\' model Codex does not list is refused before anything starts', unlisted.status === 400 && /helpers' model/.test(unlisted.body.detail ?? ''), unlisted.body.detail);
+      const noHelpers = await send<{ detail?: string }>('POST', '/api/jobs', {
+        ...codexJob, agents: [{ ...codexJob.agents[0], autonomy: { ...DEFAULT_AUTONOMY }, helperModel: 'gpt-mini' }],
+      });
+      check('and one without helpers is refused: there is nothing to run on it', noHelpers.status === 400 && /helpers must be above 0/.test(noHelpers.body.detail ?? ''), noHelpers.body.detail);
+      const waits = await send<{ detail?: string }>('POST', '/api/jobs', {
+        ...codexJob, agents: [{ ...codexJob.agents[0], role: 'a', autonomy: { ...DEFAULT_AUTONOMY } }, { ...codexJob.agents[0], role: 'b', autonomy: { ...DEFAULT_AUTONOMY }, dependsOnRoles: ['a'] }],
+      });
+      check('Codex agents still wait for no one: dependencies are refused', waits.status === 400 && /without agent dependencies/.test(waits.body.detail ?? ''), waits.body.detail);
+      // Ends with its helper, on the fake: nothing here may reach a real Codex once it is put back.
+      check(
+        'the orchestrator waits for its helper and ends after it',
+        await until(() => [orchId, cxHelper?.id ?? '~'].every((id) => ['done', 'failed'].includes(getAgent(db, id)?.status ?? ''))),
+        JSON.stringify([getAgent(db, orchId)?.status, cxHelper && getAgent(db, cxHelper.id)?.status]),
+      );
+
       check('and Full access is no tool rule: rules are still refused with it', codexAutonomyProblem({ ...DEFAULT_AUTONOMY, mode: 'bypassPermissions' }) === null && codexAutonomyProblem({ ...DEFAULT_AUTONOMY, mode: 'bypassPermissions', allowedTools: ['Bash'] }) !== null);
     } finally {
       codexRuntime.client = realCodexClient;
