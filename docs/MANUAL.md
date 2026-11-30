@@ -1168,7 +1168,7 @@ job in it has finished and you haven't seen it, both when both are true, or the 
 are left out beside it). Pointing at the name says it all in words. A
 project's name opens its Project screen, and its chevron opens it to four submenus, in alphabetical order:
 
-- **Actions**: the project's Action groups, sorted by name, each with its status (**New**, **Active**, **Hold** or **Done**). **all groups** at the top, or a group, opens the Actions screen (**`3`**) on it.
+- **Actions**: the project's Action groups, sorted by name, each with its status (**New**, **Active**, **Hold** or **Done**). Each group opens, with its chevron, to its items in order, each with its **#** and status; it starts open, and stays as you leave it. **all groups** at the top, or a group's name, opens the Actions screen (**`3`**) on it, and an item opens it with that item open.
 - **Agents**: jobs are sorted alphabetically by their displayed heading, and agents
   within a job by their displayed names. Each heading shows the job's name or prompt, with its agent count, the dot of its unhappiest agent, its status and, in amber, how
   many things in it need you. Its status is what a Fleet card would say of that job alone:

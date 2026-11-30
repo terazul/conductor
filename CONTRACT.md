@@ -200,6 +200,23 @@ path; and precedence is `deny` > `defer` > `ask` > `allow`.
 because Amendment 148 was published first from another session. Their commit messages keep the
 old numbers.*
 
+### Amendment 226 — **The navigator lists each Action group's items; Codex's Full access, no prompts**
+
+Asked 30 Nov: *"it only shows 'all groups' and one action. But I have 3 actions defined"*: the navigator listed
+groups only. Each group under a project's **Actions** is now a fold, open until you close it as a job's group is
+(`navActionId`, `p:<project>:agrp:<group>`), listing its items in order with their # and status
+(`NavActionGroup.items`). The group's name opens the Actions screen on it; an item opens it with
+`itemId`, that item open and scrolled to (`openActions(projectId, groupId, itemId)`).
+
+And, as offered (Amendment 223 left every git write asking once): Codex's fourth mode, **Full access, no
+prompts**, is `bypassPermissions` on Codex's own list (`CODEX_MODES`), with a warning. `codexAutonomyProblem`
+no longer refuses it. The run's thread gets `sandbox: 'danger-full-access'`, and each turn
+`sandboxPolicy: { type: 'dangerFullAccess' }` and `approvalPolicy: 'never'`: nothing is sandboxed and nothing
+asks, so nothing reaches Needs You. Tool rules are still refused, as in every Codex mode. In the web,
+`codexAutonomy(a, fullAccess)` keeps it only when it was picked on Codex's list in Spawn (`autonomyOn`); a
+Claude preset's or an added agent's bypass is still workspace with prompts, and a reading role stays
+read-only.
+
 ### Amendment 225 — **Actions on 3, letters for Metrics, Settings and Diagnostics, and every agent's Actions tools**
 
 Asked 30 Nov: *"put actions between (2) Project and (3) Agent and renumber them on the top menu. Add a skill to

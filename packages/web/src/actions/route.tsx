@@ -12,7 +12,7 @@
  * Closed; you can hold it, give it alone to an agent, delete it, and reopen a closed one.
  */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ActionGroup, ActionItem, Agent, Project } from '@conductor/shared';
 import { ACTION_DESCRIPTION_MAX, ACTION_NAME_MAX } from '@conductor/shared';
 import type { ScreenDef } from '../lib/screens.js';
@@ -171,6 +171,7 @@ function ItemRow({
   agents,
   dragging,
   setDragging,
+  focused,
 }: {
   project: Project;
   group: ActionGroup;
@@ -178,16 +179,23 @@ function ItemRow({
   agents: Agent[];
   dragging: string | null;
   setDragging: (id: string | null) => void;
+  /** The item a link named (the navigator's): open, and scrolled to. */
+  focused?: boolean;
 }) {
   const cmd = useCommand();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(focused === true);
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (focused) row.current?.scrollIntoView({ block: 'nearest' });
+  }, [focused]);
   const [editing, setEditing] = useState(false);
   const allAgents = useAgents();
   const who = agentName(allAgents, item.agentId);
   const move = holdMove(item);
   return (
     <li
-      className={`ac-item is-${item.status}${dragging === item.id ? ' is-dragged' : ''}`}
+      ref={row}
+      className={`ac-item is-${item.status}${dragging === item.id ? ' is-dragged' : ''}${focused ? ' is-focused' : ''}`}
       draggable={!editing}
       onDragStart={(e) => {
         e.dataTransfer.setData('text/plain', `#${item.number} ${item.name}`);
@@ -282,7 +290,7 @@ function ItemRow({
   );
 }
 
-function GroupPane({ project, group, agents }: { project: Project; group: ActionGroup; agents: Agent[] }) {
+function GroupPane({ project, group, agents, itemId }: { project: Project; group: ActionGroup; agents: Agent[]; itemId?: string }) {
   const cmd = useCommand();
   const adding = useCommand();
   const allAgents = useAgents();
@@ -370,7 +378,7 @@ function GroupPane({ project, group, agents }: { project: Project; group: Action
           }}
         >
           {group.items.map((item) => (
-            <ItemRow key={item.id} project={project} group={group} item={item} agents={agents} dragging={dragging} setDragging={setDragging} />
+            <ItemRow key={item.id} project={project} group={group} item={item} agents={agents} dragging={dragging} setDragging={setDragging} focused={item.id === itemId} />
           ))}
         </ol>
       )}
@@ -389,6 +397,7 @@ function Actions() {
     projects.find((p) => p.id === wanted) ?? projects.find((p) => p.id === recall().projectId) ?? projects[0];
   const groups = groupsOf(project);
   const groupId = route.id === 'actions' ? route.params['groupId'] : undefined;
+  const itemId = route.id === 'actions' ? route.params['itemId'] : undefined;
   const group = groups.find((g) => g.id === groupId) ?? groups[0];
   const givable = project ? assignable(agents, project.id) : [];
 
@@ -460,7 +469,8 @@ function Actions() {
               </li>
             ))}
           </ul>
-          {group && <GroupPane key={group.id} project={project} group={group} agents={givable} />}
+          {/* Keyed by the item too, so a link to another item of the same group opens that one. */}
+          {group && <GroupPane key={`${group.id}:${itemId ?? ''}`} project={project} group={group} agents={givable} itemId={itemId} />}
         </div>
       )}
     </div>

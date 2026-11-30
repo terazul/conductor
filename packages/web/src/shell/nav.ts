@@ -84,10 +84,10 @@ export function openProject(projectId: string): void {
   navigate(SCREEN.project, { projectId });
 }
 
-/** A project's Actions (Amendment 224), on one of its groups when one is named. */
-export function openActions(projectId: string, groupId?: string): void {
+/** A project's Actions (Amendment 224), on one of its groups when one is named, and one of its items open. */
+export function openActions(projectId: string, groupId?: string, itemId?: string): void {
   remember({ projectId });
-  navigate(SCREEN.actions, { projectId, ...(groupId ? { groupId } : {}) });
+  navigate(SCREEN.actions, { projectId, ...(groupId ? { groupId } : {}), ...(itemId ? { itemId } : {}) });
 }
 
 export function openAgent(agent: Pick<Agent, 'id' | 'jobId' | 'projectId'>): void {

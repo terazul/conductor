@@ -1377,6 +1377,9 @@ function Spawn() {
           ))}
         </div>
         {codex && <div className="sp-cf-note">Uses your ChatGPT subscription. {(CODEX_MODES.find((m) => m.id === shownMode) ?? CODEX_MODES[0])?.hint}</div>}
+        {codex && CODEX_MODES.find((m) => m.id === shownMode)?.warn && (
+          <div className="sp-isonote sp-warnmode">{CODEX_MODES.find((m) => m.id === shownMode)!.warn}</div>
+        )}
         {!codex && MODES.find((m) => m.id === shownMode)?.warn && (
           <div className="sp-isonote sp-warnmode">{MODES.find((m) => m.id === shownMode)!.warn}</div>
         )}

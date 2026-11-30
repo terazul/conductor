@@ -57,7 +57,7 @@ import { DeleteConfirm } from '../files/DeleteConfirm.js';
 import { onDisk } from '../files/deleting.js';
 import { followRename, openNew } from '../files/useTabs.js';
 import { SCREEN, openActions, openAgent, openProject, recall } from './nav.js';
-import { GROUP_STATUS } from '../actions/actions.js';
+import { GROUP_STATUS, ITEM_STATUS } from '../actions/actions.js';
 import {
   NAV_TREE_KEY,
   currentProject,
@@ -68,6 +68,7 @@ import {
   navDirId,
   navDrop,
   navFileLink,
+  navActionId,
   navFoldId,
   navId,
   navJobId,
@@ -79,6 +80,7 @@ import {
   type NavAgent,
   type NavFold,
   type NavFolder,
+  type NavActionGroup,
   type NavJob,
   type NavPart,
   type NavProject,
@@ -344,6 +346,58 @@ function FoldRow({
         <div className="sh-nav-items">
           {fold.helpers.map((a) => (
             <AgentRow key={a.id} agent={a} projectId={project.id} selected={a.id === agentId} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * One Action group under a project's Actions: its name and status, opening to its items in order, each
+ * with its # and status. Open until you close it, as a job's group is. The name opens the Actions
+ * screen on the group, an item on that item.
+ */
+function ActionFold({ project, group, open }: { project: NavProject; group: NavActionGroup; open: ReadonlySet<string> }) {
+  const id = navActionId(project.id, group.id);
+  const shown = jobShown(open, id);
+  return (
+    <div className="sh-nav-fold">
+      <div className="sh-nav-dirrow">
+        <button
+          type="button"
+          className="sh-nav-tog"
+          aria-expanded={shown}
+          onClick={() => toggle(id)}
+          title={`${shown ? 'Close' : 'Open'} ${group.name}`}
+        >
+          <Chevron open={shown} />
+        </button>
+        <button
+          type="button"
+          className="sh-nav-row sh-nav-fhead"
+          onClick={() => openActions(project.id, group.id)}
+          title={`${group.name}: ${GROUP_STATUS[group.status]}, ${group.progress}`}
+        >
+          <span className="sh-nav-label">{group.name}</span>
+          <span className={`sh-nav-act is-${group.status}`}>{GROUP_STATUS[group.status]}</span>
+        </button>
+      </div>
+      {shown && (
+        <div className="sh-nav-items">
+          {group.items.length === 0 && <span className="sh-nav-none">no items yet</span>}
+          {group.items.map((i) => (
+            <button
+              key={i.id}
+              type="button"
+              className="sh-nav-row"
+              onClick={() => openActions(project.id, group.id, i.id)}
+              title={`#${i.number} ${i.name}: ${ITEM_STATUS[i.status]}`}
+            >
+              <span className="sh-nav-num">#{i.number}</span>
+              <span className="sh-nav-label">{i.name}</span>
+              <span className={`sh-nav-act is-${i.status}`}>{ITEM_STATUS[i.status]}</span>
+            </button>
           ))}
         </div>
       )}
@@ -881,16 +935,7 @@ function ProjectNode({
               <span className="sh-nav-label">{project.actions.length === 0 ? 'no actions yet: add a group' : 'all groups'}</span>
             </button>
             {project.actions.map((g) => (
-              <button
-                key={g.id}
-                type="button"
-                className="sh-nav-row"
-                onClick={() => openActions(project.id, g.id)}
-                title={`${g.name}: ${GROUP_STATUS[g.status]}, ${g.progress}`}
-              >
-                <span className="sh-nav-label">{g.name}</span>
-                <span className={`sh-nav-act is-${g.status}`}>{GROUP_STATUS[g.status]}</span>
-              </button>
+              <ActionFold key={g.id} project={project} group={g} open={open} />
             ))}
           </Submenu>
 

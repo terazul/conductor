@@ -135,7 +135,6 @@ function conductorTools(agentId: string): string {
 
 export function codexAutonomyProblem(autonomy: Autonomy): string | null {
   if (autonomy.allowedTools.length || autonomy.disallowedTools.length) return 'Codex uses its own sandbox and approval modes. Clear Conductor tool rules for this agent.';
-  if (autonomy.mode === 'bypassPermissions') return 'Codex requires a sandbox. Choose a different permission mode.';
   return null;
 }
 
@@ -187,7 +186,9 @@ export class CodexBackend implements AgentBackend {
       if (this.#stopping) return this.#aborted(outcome);
       const mode = scope.autonomy.mode;
       const readOnly = mode === 'plan';
-      const approvalPolicy = readOnly || mode === 'dontAsk' ? 'never' : 'on-request';
+      // Full access, no prompts (Amendment 226): no sandbox, and nothing asks. Chosen per agent, on Codex's own list.
+      const fullAccess = mode === 'bypassPermissions';
+      const approvalPolicy = readOnly || mode === 'dontAsk' || fullAccess ? 'never' : 'on-request';
       if (scope.autonomy.allowGithub && opts.prompt) {
         try {
           github = await serveCodexGithub(this.#db, scope, (name, input, signal) => this.#ask(name, randomUUID(), input, undefined, signal));
@@ -202,7 +203,7 @@ export class CodexBackend implements AgentBackend {
       const config = {
         cwd: scope.worktreePath, model: scope.model, modelProvider: 'openai',
         approvalPolicy, approvalsReviewer: 'user',
-        sandbox: readOnly ? 'read-only' : 'workspace-write',
+        sandbox: readOnly ? 'read-only' : fullAccess ? 'danger-full-access' : 'workspace-write',
         config: {
           mcp_servers: {
             conductor_github: {
@@ -248,7 +249,7 @@ export class CodexBackend implements AgentBackend {
       const started = await client.call('turn/start', {
         threadId, input: textInput(opts.prompt), approvalPolicy, approvalsReviewer: 'user',
         model: scope.model, ...(scope.autonomy.effort ? { effort: scope.autonomy.effort } : {}),
-        sandboxPolicy: readOnly ? { type: 'readOnly' } : {
+        sandboxPolicy: readOnly ? { type: 'readOnly' } : fullAccess ? { type: 'dangerFullAccess' } : {
           type: 'workspaceWrite', writableRoots: [scope.worktreePath, ...(scope.extraDirs ?? [])],
           networkAccess: scope.autonomy.allowNetwork === true,
         },

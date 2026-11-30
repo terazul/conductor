@@ -560,9 +560,9 @@ export function Composer({ agent }: { agent: Agent }) {
   const codexReadOnly = codex && autonomy.mode === 'plan';
   const modes: ModeDef[] = codex
     ? CODEX_MODES.filter((m) => codexReadOnly ? m.id === 'plan' : m.id !== 'plan')
-      .map(({ id, label, hint }) => ({ id, label, says: hint }))
+      .map(({ id, label, hint, warn }) => ({ id, label, says: warn ?? hint, ...(warn ? { danger: true } : {}) }))
     : MODES.filter((m) => offersMode(m.id, caps, autonomy.mode));
-  const activeMode = codex && !codexReadOnly && autonomy.mode !== 'dontAsk' ? 'default' : autonomy.mode;
+  const activeMode = codex && !codexReadOnly && autonomy.mode !== 'dontAsk' && autonomy.mode !== 'bypassPermissions' ? 'default' : autonomy.mode;
   const current = modes.find((m) => m.id === activeMode) ?? null;
   const notice: Notice | null =
     send.notice ?? policy.notice ?? (budgetWhy ? { tone: 'warn', text: budgetWhy } : null);
