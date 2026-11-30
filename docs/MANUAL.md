@@ -1166,8 +1166,9 @@ project's name is its status, the same as on its Fleet card: **N working**, **fi
 job in it has finished and you haven't seen it, both when both are true, or the quiet **done** or
 **no agents**. When something waits on you, its amber count says so (and the words **needs you**
 are left out beside it). Pointing at the name says it all in words. A
-project's name opens its Project screen, and its chevron opens it to four submenus:
+project's name opens its Project screen, and its chevron opens it to four submenus, in alphabetical order:
 
+- **Actions**: the project's Action groups, sorted by name, each with its status (**New**, **Active**, **Hold** or **Done**). **all groups** at the top, or a group, opens the Actions screen (**`t`**) on it.
 - **Agents**: jobs are sorted alphabetically by their displayed heading, and agents
   within a job by their displayed names. Each heading shows the job's name or prompt, with its agent count, the dot of its unhappiest agent, its status and, in amber, how
   many things in it need you. Its status is what a Fleet card would say of that job alone:
@@ -1190,9 +1191,6 @@ project's name opens its Project screen, and its chevron opens it to four submen
   **Escape** puts it away. The name is what its row and its Agent tab show in place of its
   role. Empty the box to take the name away, and it reads as its role again. It is only a
   label: the agent's role, lane and rules stay as they were, and a running agent carries on.
-- **Needs you**: this project's waiting requests and alerts, one row each. The heading
-  turns amber, with a count, when anything waits. A click opens that item in Needs you.
-- **Actions**: the project's Action groups, sorted by name, each with its status (**New**, **Active**, **Hold** or **Done**). **all groups** at the top, or a group, opens the Actions screen (**`t`**) on it.
 - **Files**: the project's folders, its main one first. A folder opens and closes like any
   other row here, and while open shows its directories as a tree — folders first, then
   files, nested as deep as the folder goes. A file's row opens it on the Files screen; the
@@ -1203,6 +1201,8 @@ project's name opens its Project screen, and its chevron opens it to four submen
   question, in place, and open tabs follow as they do on Files. The folder itself has neither.
   Nothing here marks a changed file; for that, open the folder
   on Files itself.
+- **Needs you**: this project's waiting requests and alerts, one row each. The heading
+  turns amber, with a count, when anything waits. A click opens that item in Needs you.
 
 Every project, submenu, job group and fold of helpers opens and closes on its own, and
 what's open is remembered.

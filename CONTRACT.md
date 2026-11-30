@@ -230,7 +230,7 @@ fixed when it starts, so giving work to an agent mid-turn is a `done` message (A
 when that turn ends, with the tools in its next run; any other agent is sent the message now. Holding,
 deleting or taking back an item an agent is working on tells it to stop, if it is working.
 
-Web: the navigator's **Actions** section, between Needs you and Files; the Actions screen
+Web: the navigator's **Actions** section, first of a project's sections, which are alphabetical (Actions, Agents, Files, Needs you); the Actions screen
 (`actions/route.tsx`, order 83, hotkey `t`: `a` is Needs You's allow always). Checked by
 `session/verify.ts` §17k and `web/src/actions/verify.ts`.
 

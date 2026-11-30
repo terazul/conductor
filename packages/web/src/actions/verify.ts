@@ -60,7 +60,7 @@ check("the project's agents, not a stopped one nor a helper", assignable(agents,
 check('an agent reads by its name, else its role, else as removed', agentName(agents, 'a5') === 'Ada' && agentName(agents, 'a1') === 'developer' && agentName(agents, 'gone') === 'a removed agent' && agentName(agents, undefined) === null);
 check('the notice says whether the agent was told', /told\./.test(toldWords('sent')) && /when its turn ends/.test(toldWords('when done')) && /could not be told: folder gone/.test(toldWords('not told', 'folder gone')));
 
-console.log('\n5 · the navigator has an Actions section, between Needs you and Files');
+console.log('\n5 · the navigator has an Actions section, first of its sections, which are alphabetical');
 const tree = navTree([{ id: 'p', name: 'web', path: '/w', actions: [group('Release', [item(1, 'closed'), item(2, 'active')]), group('Auth', [])] }], [], [], []);
 check('its groups by name, with status and progress', JSON.stringify(tree[0]!.actions) === JSON.stringify([
   { id: 'Auth', name: 'Auth', status: 'new', progress: 'empty' },
@@ -69,7 +69,8 @@ check('its groups by name, with status and progress', JSON.stringify(tree[0]!.ac
 check('a project without actions has an empty section', navTree([{ id: 'p', name: 'web', path: '/w' }], [], [], [])[0]!.actions.length === 0);
 check('its node id is p:<id>:actions', navId('web', 'actions') === 'p:web:actions');
 const nav = src('../shell/Navigator.tsx');
-check('drawn after Needs you and before Files', nav.indexOf('title="Needs you"') < nav.indexOf('title="Actions"') && nav.indexOf('title="Actions"') < nav.indexOf('title="Files"'));
+const at = (t: string): number => nav.indexOf(`title="${t}"`);
+check('the sections in alphabetical order: Actions, Agents, Files, Needs you', at('Actions') > 0 && at('Actions') < at('Agents') && at('Agents') < at('Files') && at('Files') < at('Needs you'));
 check('a group opens the Actions screen on it', /onClick=\{\(\) => openActions\(project\.id, g\.id\)\}/.test(nav));
 
 console.log('\n6 · the screen is registered, on t');
@@ -82,7 +83,7 @@ check('only colour tokens in its CSS', !/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.te
 
 console.log(
   failures === 0
-    ? '\nAmendment 224 web verify: PASS — a group reads New, Active, Hold or Done from its items; an item is edited only while New or Assigned; groups by name, items in your order, dragged; given only to the project\'s own agents; the navigator lists them between Needs you and Files; t opens the screen.'
+    ? '\nAmendment 224 web verify: PASS — a group reads New, Active, Hold or Done from its items; an item is edited only while New or Assigned; groups by name, items in your order, dragged; given only to the project\'s own agents; the navigator lists them first, its sections alphabetical; t opens the screen.'
     : `\nAmendment 224 web verify: FAIL — ${failures} check(s) failed.`,
 );
 process.exit(failures === 0 ? 0 : 1);
