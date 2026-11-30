@@ -348,3 +348,8 @@
 .ac-status.is-done {
   color: var(--status-done);
 }
+
+/* The item a link opened (the navigator's), until you leave it. */
+.ac-item.is-focused {
+  border-color: var(--ink3);
+}

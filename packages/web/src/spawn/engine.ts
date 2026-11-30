@@ -45,7 +45,8 @@ export function autonomyOn(a: Autonomy, l: EngineLaunch): Autonomy {
   const { effort, budgetTokens: _dropped, ...rest } = a;
   return {
     ...rest,
-    ...(l.provider === CODEX ? codexAutonomy({ ...rest, ...(l.allowGithub ? { allowGithub: true } : {}) }) : { mode: modeOn(a.mode, l.caps) }),
+    // On Codex the launch mode is from CODEX_MODES (spawn/route.tsx), so a bypass here is its Full access.
+    ...(l.provider === CODEX ? codexAutonomy({ ...rest, ...(l.allowGithub ? { allowGithub: true } : {}) }, true) : { mode: modeOn(a.mode, l.caps) }),
     ...(l.caps.costUsd
       ? { budgetUsd: a.budgetUsd }
       : { budgetUsd: null, ...(l.budgetTokens !== null ? { budgetTokens: l.budgetTokens } : {}) }),
@@ -53,12 +54,16 @@ export function autonomyOn(a: Autonomy, l: EngineLaunch): Autonomy {
   };
 }
 
-/** Translate generated presets to Codex's native sandbox and approval modes. */
-export function codexAutonomy(a: Autonomy): Autonomy {
+/**
+ * Translate generated presets to Codex's native sandbox and approval modes. Full access (Amendment 226)
+ * is kept only when `fullAccess` says it was picked on Codex's own list in Spawn: a Claude preset's
+ * bypass, or an added agent's, is workspace with prompts. A reading role stays read-only either way.
+ */
+export function codexAutonomy(a: Autonomy, fullAccess = false): Autonomy {
   const readOnly = a.mode === 'plan' || WRITE_TOOLS.every((tool) => a.disallowedTools.includes(tool));
   return {
     ...a,
-    mode: readOnly ? 'plan' : a.mode === 'dontAsk' ? 'dontAsk' : 'default',
+    mode: readOnly ? 'plan' : a.mode === 'dontAsk' ? 'dontAsk' : fullAccess && a.mode === 'bypassPermissions' ? 'bypassPermissions' : 'default',
     allowedTools: [],
     disallowedTools: [],
   };

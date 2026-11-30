@@ -153,6 +153,13 @@ export const CODEX_MODES: typeof MODES = [
   { id: 'default', label: 'Workspace, with prompts', hint: 'Codex can edit and run commands in the workspace and ask for extra access.' },
   { id: 'dontAsk', label: 'Workspace, no prompts', hint: 'Codex can edit and run commands in the workspace. Requests for extra access are automatically declined.' },
   { id: 'plan', label: 'Read-only', hint: 'Codex can inspect the workspace and plan changes.' },
+  {
+    id: 'bypassPermissions',
+    label: 'Full access, no prompts',
+    hint: 'No sandbox: Codex runs every command and edit anywhere, with the network, and never asks.',
+    warn:
+      'No sandbox. Codex can change anything your user can, anywhere on this machine, and reach the network, and nothing reaches Needs You. Git commits, installs and pushes all run unasked. (Amendment 226)',
+  },
 ];
 
 /** What Spawn did before there was a choice: edits accepted, the rest asks. */

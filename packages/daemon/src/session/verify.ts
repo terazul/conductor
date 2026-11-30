@@ -33,7 +33,7 @@
 
 import { CONDUCTOR_LINES, MESSAGE_LINE, SHOWN_LINE, TURN_END_LINE } from './background.js';
 import { codexRuntime } from './backends/codex-client.js';
-import { codexScript, codexSuggestions } from './backends/codex.js';
+import { codexAutonomyProblem, codexScript, codexSuggestions } from './backends/codex.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -3970,13 +3970,23 @@ async function main(): Promise<void> {
     check("a provider that can't launch now → 400, saying why, rather than failing mid-run", notYet.status === 400 && /GitHub Copilot/.test(notYet.body.detail ?? ''), JSON.stringify(notYet.body));
     const realCodexClient = codexRuntime.client;
     let account = 'apiKey';
+    // What each Codex run was started with (Amendment 226): thread/start's config and turn/start's params.
+    const codexCalls: { method: string; params: Record<string, unknown> }[] = [];
     codexRuntime.client = async () => ({
-      call: async (method) => {
+      call: async (method, params) => {
         if (method === 'account/read') return { account: { type: account } };
         if (method === 'model/list') return { data: [{ model: 'gpt-test', displayName: 'GPT Test', supportedReasoningEfforts: [{ reasoningEffort: 'low' }] }] };
+        codexCalls.push({ method, params: (params ?? {}) as Record<string, unknown> });
+        if (method === 'thread/start' || method === 'thread/resume') return { thread: { id: `th_${codexCalls.length}` } };
+        if (method === 'turn/start') return { turn: { id: `tu_${codexCalls.length}` } };
+        if (method === 'thread/unsubscribe' || method === 'turn/interrupt') return {};
         throw new Error(`unexpected Codex method ${method}`);
       },
-      watch: () => () => {},
+      // Each turn ends at once, completed.
+      watch: (_threadId: string, on: (m: Record<string, unknown>) => void) => {
+        setTimeout(() => on({ method: 'turn/completed', params: { turn: { status: 'completed' } } }), 20);
+        return () => {};
+      },
       reply: () => {},
       rejectRequest: () => {},
       close: () => {},
@@ -3996,6 +4006,37 @@ async function main(): Promise<void> {
         ...codexJob, agents: [{ ...codexJob.agents[0], autonomy: { ...DEFAULT_AUTONOMY, disallowedTools: ['Bash'] } }],
       });
       check('Codex rejects rules its sandbox cannot enforce', ruled.status === 400 && /Clear Conductor tool rules/.test(ruled.body.detail ?? ''));
+
+      // Full access, no prompts (Amendment 226): no sandbox, and nothing asks. The workspace modes are as they were.
+      const launched = async (mode: string) => {
+        const before = codexCalls.length;
+        const made = await send<{ detail?: string }>('POST', '/api/jobs', {
+          ...codexJob, agents: [{ ...codexJob.agents[0], autonomy: { ...DEFAULT_AUTONOMY, mode } }],
+        });
+        await until(() => codexCalls.slice(before).some((c) => c.method === 'turn/start'));
+        const calls = codexCalls.slice(before);
+        return {
+          status: made.status,
+          detail: made.body.detail,
+          thread: calls.find((c) => c.method === 'thread/start')?.params,
+          turn: calls.find((c) => c.method === 'turn/start')?.params,
+        };
+      };
+      const full = await launched('bypassPermissions');
+      check('Codex takes Full access: launched, not refused', full.status === 201, `${full.status} ${full.detail ?? ''}`);
+      check(
+        'its thread has no sandbox and asks nothing, and so does its turn',
+        full.thread?.['sandbox'] === 'danger-full-access' && full.thread['approvalPolicy'] === 'never' &&
+          JSON.stringify(full.turn?.['sandboxPolicy']) === '{"type":"dangerFullAccess"}' && full.turn?.['approvalPolicy'] === 'never',
+        JSON.stringify({ thread: full.thread, turn: full.turn }),
+      );
+      const asks = await launched('default');
+      check(
+        'workspace with prompts is still the sandbox, asking',
+        asks.thread?.['sandbox'] === 'workspace-write' && asks.turn?.['approvalPolicy'] === 'on-request' && (asks.turn?.['sandboxPolicy'] as { type?: string } | undefined)?.type === 'workspaceWrite',
+        JSON.stringify(asks.turn),
+      );
+      check('and Full access is no tool rule: rules are still refused with it', codexAutonomyProblem({ ...DEFAULT_AUTONOMY, mode: 'bypassPermissions' }) === null && codexAutonomyProblem({ ...DEFAULT_AUTONOMY, mode: 'bypassPermissions', allowedTools: ['Bash'] }) !== null);
     } finally {
       codexRuntime.client = realCodexClient;
     }

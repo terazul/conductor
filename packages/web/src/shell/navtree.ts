@@ -46,7 +46,7 @@
  * Pure: no DOM, no React, no storage. shell/verify.ts runs these under Node.
  */
 
-import type { ActionGroupStatus, Agent, AgentStatus, Alert, Job, PendingRequest, Project } from '@conductor/shared';
+import type { ActionGroupStatus, ActionStatus, Agent, AgentStatus, Alert, Job, PendingRequest, Project } from '@conductor/shared';
 import { groupsOf, progress } from '../actions/actions.js';
 import { agentTabs } from '../agent/tabs.js';
 import { nestHelpers } from '../fleet/nest.js';
@@ -162,6 +162,8 @@ export interface NavActionGroup {
   status: ActionGroupStatus;
   /** "3/7 closed", or "empty". */
   progress: string;
+  /** Its items in order, as its fold in the navigator lists them. */
+  items: { id: string; number: number; name: string; status: ActionStatus }[];
 }
 
 export interface NavProject {
@@ -285,7 +287,13 @@ export function navTree(
       })),
       needsRows: [...requests, ...stopped],
       folders: projectFolders(p),
-      actions: groupsOf(p).map((g) => ({ id: g.id, name: g.name, status: g.status, progress: progress(g) })),
+      actions: groupsOf(p).map((g) => ({
+        id: g.id,
+        name: g.name,
+        status: g.status,
+        progress: progress(g),
+        items: g.items.map((i) => ({ id: i.id, number: i.number, name: i.name, status: i.status })),
+      })),
       tags: tagsOf((a) => a.projectId === p.id, (r) => r.projectId === p.id, groups.flatMap(unseenOf)),
     };
   });
@@ -458,6 +466,11 @@ export function navId(projectId: string, part?: NavPart): string {
 /** A job's group under a project's Agents (Amendment 86). */
 export function navJobId(projectId: string, jobId: string): string {
   return `p:${projectId}:job:${jobId}`;
+}
+
+/** An Action group's fold under a project's Actions: open until you close it, as a job's group is. */
+export function navActionId(projectId: string, groupId: string): string {
+  return `p:${projectId}:agrp:${groupId}`;
 }
 
 /** An ended orchestrator's fold of helpers (Amendment 169). Starts closed: its id in the set means open. */

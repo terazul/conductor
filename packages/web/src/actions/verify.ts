@@ -12,7 +12,9 @@ import { readFileSync } from 'node:fs';
 import type { ActionGroup, ActionItem, Agent } from '@conductor/shared';
 import { actionGroupStatus } from '@conductor/shared';
 import { agentName, assignable, canEdit, dropOrder, groupsOf, holdMove, progress, toldWords } from './actions.js';
-import { navId, navTree } from '../shell/navtree.js';
+import { navActionId, navId, navTree } from '../shell/navtree.js';
+import { CODEX_MODES } from '../spawn/autonomy.js';
+import { codexAutonomy } from '../spawn/engine.js';
 
 let failures = 0;
 function check(name: string, ok: boolean, detail = ''): void {
@@ -62,24 +64,38 @@ check('the notice says whether the agent was told', /told\./.test(toldWords('sen
 
 console.log('\n5 · the navigator has an Actions section, first of its sections, which are alphabetical');
 const tree = navTree([{ id: 'p', name: 'web', path: '/w', actions: [group('Release', [item(1, 'closed'), item(2, 'active')]), group('Auth', [])] }], [], [], []);
-check('its groups by name, with status and progress', JSON.stringify(tree[0]!.actions) === JSON.stringify([
-  { id: 'Auth', name: 'Auth', status: 'new', progress: 'empty' },
-  { id: 'Release', name: 'Release', status: 'active', progress: '1/2 closed' },
+check('its groups by name, with status, progress and their items in order', JSON.stringify(tree[0]!.actions) === JSON.stringify([
+  { id: 'Auth', name: 'Auth', status: 'new', progress: 'empty', items: [] },
+  { id: 'Release', name: 'Release', status: 'active', progress: '1/2 closed', items: [
+    { id: 'i1', number: 1, name: 'item 1', status: 'closed' },
+    { id: 'i2', number: 2, name: 'item 2', status: 'active' },
+  ] },
 ]), JSON.stringify(tree[0]!.actions));
 check('a project without actions has an empty section', navTree([{ id: 'p', name: 'web', path: '/w' }], [], [], [])[0]!.actions.length === 0);
 check('its node id is p:<id>:actions', navId('web', 'actions') === 'p:web:actions');
 const nav = src('../shell/Navigator.tsx');
 const at = (t: string): number => nav.indexOf(`title="${t}"`);
 check('the sections in alphabetical order: Actions, Agents, Files, Needs you', at('Actions') > 0 && at('Actions') < at('Agents') && at('Agents') < at('Files') && at('Files') < at('Needs you'));
-check('a group opens the Actions screen on it', /onClick=\{\(\) => openActions\(project\.id, g\.id\)\}/.test(nav));
+check('a group opens the Actions screen on it', /onClick=\{\(\) => openActions\(project\.id, group\.id\)\}/.test(nav));
+check('each group folds open to its items, open until you close it, as a job does', /function ActionFold/.test(nav) && /const shown = jobShown\(open, id\);/.test(nav.slice(nav.indexOf('function ActionFold'))) && navActionId('web', 'g1') === 'p:web:agrp:g1');
+check('an item shows its # and status, and opens the screen on it', /#\{i\.number\}/.test(nav) && /ITEM_STATUS\[i\.status\]/.test(nav) && /openActions\(project\.id, group\.id, i\.id\)/.test(nav));
+check('the screen opens the linked item and scrolls to it', /focused=\{item\.id === itemId\}/.test(src('./route.tsx')) && /scrollIntoView/.test(src('./route.tsx')));
 
 console.log('\n6 · the screen is registered, on 3, between Project and Agent');
 const route = src('./route.tsx');
 check('id actions, label Actions, hotkey 3, order 25: between Project and Agent (Amendment 225)', /id: 'actions',\s*label: 'Actions',\s*hotkey: '3',\s*order: 25,/.test(route));
 check('in the reserved table, between Project and Agent, which is 4 now', /20\s+'2'\s+Project[\s\S]*25\s+'3'\s+Actions[\s\S]*30\s+'4'\s+Agent/.test(src('../lib/screens.ts')) && /hotkey: '4'/.test(src('../agent/route.tsx')));
 check("not a, which is Needs You's allow always", /case 'a':/.test(src('../attention/route.tsx')) && !/hotkey: 'a'/.test(route));
-check('nav.ts opens it with the project and the group', /export function openActions\(projectId: string, groupId\?: string\)/.test(src('../shell/nav.ts')));
+check('nav.ts opens it with the project, the group and the item', /export function openActions\(projectId: string, groupId\?: string, itemId\?: string\)/.test(src('../shell/nav.ts')));
 check('only colour tokens in its CSS', !/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(src('./actions.css')));
+
+console.log('\n7 · Codex: Full access, no prompts (Amendment 226)');
+const full = CODEX_MODES.find((m) => m.id === 'bypassPermissions');
+check('on Codex\'s own list, last, with a warning that nothing asks', CODEX_MODES.at(-1)?.id === 'bypassPermissions' && full?.label === 'Full access, no prompts' && /No sandbox/.test(full.warn ?? ''));
+const base = { mode: 'bypassPermissions' as const, allowedTools: ['Bash'], disallowedTools: [], budgetUsd: null };
+check('kept when picked on Codex\'s list in Spawn', codexAutonomy(base, true).mode === 'bypassPermissions' && codexAutonomy(base, true).allowedTools.length === 0);
+check("never carried over from a Claude preset's or an added agent's bypass", codexAutonomy(base).mode === 'default');
+check('a reading role stays read-only even then', codexAutonomy({ ...base, disallowedTools: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'] }, true).mode === 'plan');
 
 console.log(
   failures === 0

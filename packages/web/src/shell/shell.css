@@ -604,8 +604,21 @@ summary:has(> .sh-nav-chev)::-webkit-details-marker {
   color: var(--status-paused);
 }
 
-.sh-nav-act.is-done {
+.sh-nav-act.is-done,
+.sh-nav-act.is-closed {
   color: var(--status-done);
+}
+
+.sh-nav-act.is-assigned {
+  color: var(--status-queued);
+}
+
+/* An Action item's #, before its name. */
+.sh-nav-num {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  color: var(--ink3);
+  flex: none;
 }
 
 /* A job a schedule started (Amendment 211): the schedule's name is its title. */
