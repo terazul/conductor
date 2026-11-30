@@ -33,6 +33,7 @@
 
 import { CONDUCTOR_LINES, MESSAGE_LINE, SHOWN_LINE, TURN_END_LINE } from './background.js';
 import { codexRuntime } from './backends/codex-client.js';
+import { codexScript, codexSuggestions } from './backends/codex.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -3686,7 +3687,23 @@ async function main(): Promise<void> {
     check('but only that command', different === 'pending');
     check('a question gets no rule to always allow', fallbackSuggestions('AskUserQuestion', {}).length === 0 && fallbackSuggestions('mcp__x__y', {})[0]?.['rules'] !== undefined);
     check('the guard rule, by itself', allowedUnattended(['Bash'], 'Bash') === 'run shell unattended' && allowedUnattended(['Read'], 'Bash') === null && allowedUnattended(['mcp__*'], 'mcp__a__b') === 'allow MCP tools' && allowedUnattended(['mcp__*'], 'Bash') === null);
-    for (const r of openRequests(db)) if (['agt_shell', 'agt_mcp', 'agt_asks'].includes(r.agentId)) await send('POST', `/api/requests/${r.id}/decide`, { decision: { type: 'deny', message: 'verify' } });
+
+    // Codex: a command that leaves the sandbox (a git write, the network) asks; "allow always" sticks.
+    check('a Codex command is the script bash -lc runs', codexScript(`/bin/bash -lc 'git commit -m "it'"'"'s done"'`) === `git commit -m "it's done"` && codexScript('git status') === 'git status' && codexScript(`bash -lc 'open`) === `bash -lc 'open`);
+    check('Codex offers the prefix it proposed, or else the exact command', JSON.stringify(codexSuggestions('git commit -m x', ['git', 'commit'])) === JSON.stringify([{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'git commit:*' }], behavior: 'allow', destination: 'session' }]) && JSON.stringify(codexSuggestions('echo "a b"', ['echo', 'a b'])[0]?.['rules']) === '[{"toolName":"Bash","ruleContent":"echo \\"a b\\""}]' && codexSuggestions('', null).length === 0);
+    fixture('agt_codex', 'job_guard', { status: 'working', provider: 'codex', autonomy: { ...DEFAULT_AUTONOMY, allowedTools: [], disallowedTools: [] } });
+    const commit = await within(ask('agt_codex', 'Bash', { command: 'git commit -m first' }, 'cx_1', codexSuggestions('git commit -m first', ['git', 'commit'])));
+    const cxReq = openRequestsForAgent(db, 'agt_codex')[0];
+    check('Codex: a command asks, offering its prefix to allow always', commit === 'pending' && cxReq?.suggestions?.[0]?.['rules'] !== undefined && JSON.stringify(cxReq.suggestions[0]['rules']) === '[{"toolName":"Bash","ruleContent":"git commit:*"}]', JSON.stringify(cxReq?.suggestions));
+    const always = await send('POST', `/api/requests/${cxReq?.id}/decide`, { decision: { type: 'allow_always', suggestions: cxReq?.suggestions ?? [] } });
+    check('and allow always is taken', always.status === 200 && openRequestsForAgent(db, 'agt_codex').length === 0, String(always.status));
+    const next = await within(ask('agt_codex', 'Bash', { command: 'git commit -m second' }, 'cx_2', []));
+    check('the next commit runs without asking', typeof next === 'object' && next.behavior === 'allow', JSON.stringify(next));
+    const chained = await within(ask('agt_codex', 'Bash', { command: 'git commit -m third && git push' }, 'cx_3', []));
+    check('but not one with another command chained on', chained === 'pending');
+    const edit = await within(ask('agt_codex', 'Edit', { file_path: '/etc/x' }, 'cx_4', []));
+    check('a Codex file change still asks, with nothing to allow always', edit === 'pending' && openRequestsForAgent(db, 'agt_codex').some((r) => r.toolName === 'Edit' && r.suggestions?.length === 0));
+    for (const r of openRequests(db)) if (['agt_shell', 'agt_mcp', 'agt_asks', 'agt_codex'].includes(r.agentId)) await send('POST', `/api/requests/${r.id}/decide`, { decision: { type: 'deny', message: 'verify' } });
   }
 
   console.log("\n17j · a persona's system prompt and skills reach the SDK, on every run (Amendment 68)");

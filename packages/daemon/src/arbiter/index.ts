@@ -369,8 +369,9 @@ export class Arbiter {
       return { behavior: 'allow' };
     }
 
-    // An "allow always" earned earlier means we must not ask again.
-    const rule = codex ? null : this.#matchRule(agent.projectId, ask.toolName, ask.input);
+    // An "allow always" earned earlier means we must not ask again. On Codex only a command's
+    // rule counts, and it must cover every part of the line: what it allows runs outside the sandbox.
+    const rule = codex ? this.#matchCodexRule(agent.projectId, ask.toolName, ask.input) : this.#matchRule(agent.projectId, ask.toolName, ask.input);
     if (rule) {
       eventLog().emit(
         { projectId: agent.projectId, jobId: agent.jobId, agentId: agent.id },
@@ -403,7 +404,7 @@ export class Arbiter {
       cwd: ask.cwd,
       // Claude Code sends no rule for a call its own checks flagged, which left "allow all
       // session" greyed out on exactly the calls that ask most (Amendment 67).
-      suggestions: codex ? [] : ask.suggestions?.length ? ask.suggestions : fallbackSuggestions(ask.toolName, ask.input),
+      suggestions: codex ? (ask.suggestions ?? []) : ask.suggestions?.length ? ask.suggestions : fallbackSuggestions(ask.toolName, ask.input),
       reversible: isQuestion ? undefined : reversibility(ask.toolName, ask.input),
       questions,
       createdAt: nowIso(),
@@ -513,10 +514,7 @@ export class Arbiter {
     const agent = getAgent(this.#db, request.agentId);
     if (!agent) throw new Error(`request ${requestId} has no agent`);
 
-    if (decision.type === 'allow_always') {
-      if (getAgentProvider(this.#db, agent.id) === 'codex') throw new Error('Codex approvals are for one request.');
-      this.#persistRules(request.agentId, decision.suggestions);
-    }
+    if (decision.type === 'allow_always') this.#persistRules(request.agentId, decision.suggestions);
 
     const summary: DecisionSummary = { type: decision.type, by };
     resolveRequest(this.#db, requestId, summary);
@@ -715,6 +713,21 @@ export class Arbiter {
       }
     }
     return undefined;
+  }
+
+  /**
+   * The project's Bash "allow always" rule that covers a Codex command, by `toolRuleFor`, so
+   * `git commit:*` doesn't let `git commit -m x && git push` through. Only Bash: a Codex file
+   * change that asks is outside its folders, and a Claude agent's `Edit` rule mustn't allow it.
+   */
+  #matchCodexRule(projectId: string, toolName: string, input: Record<string, unknown>): { id: string; toolName: string } | undefined {
+    if (toolName !== 'Bash') return undefined;
+    const rules = rulesForProject(this.#db, projectId)
+      .filter((r) => r.toolName === 'Bash')
+      .map((r) => ({ id: r.id, text: r.ruleContent ? `Bash(${r.ruleContent})` : 'Bash' }));
+    const covering = toolRuleFor(rules.map((r) => r.text), 'Bash', input, 'allow')?.split(', ');
+    const rule = covering && rules.find((r) => covering.includes(r.text));
+    return rule ? { id: rule.id, toolName: 'Bash' } : undefined;
   }
 
   /** Requests a given agent currently has open — used by the runner on shutdown. */
