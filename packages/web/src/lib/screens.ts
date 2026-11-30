@@ -26,18 +26,18 @@
  * collide on either:
  *   10  '1'  Fleet          Track B
  *   20  '2'  Project        Track B
- *   30  '3'  Agent          Track B
- *   40  '4'  Needs you      Track E
- *   50  '5'  Files          Track C
- *   60  '6'  Preview        Track D
- *   65  '7'  Branches       wave 8    (Amendment 109)
+ *   25  '3'  Actions        wave 15   (Amendments 224, 225)
+ *   30  '4'  Agent          Track B   ('3' until Amendment 225)
+ *   40  '5'  Needs you      Track E   ('4' until Amendment 225)
+ *   50  '6'  Files          Track C   ('5' until Amendment 225)
+ *   60  '7'  Preview        Track D   ('6' until Amendment 225)
+ *   65  '8'  Branches       wave 8    (Amendment 109; '7' until Amendment 225)
  *   70   —   Spawn          Track A   no tab (Amendment 42)
- *   80  '8'  Metrics        wave 10   (Amendment 122)
+ *   80  'm'  Metrics        wave 10   (Amendment 122; '8' until Amendment 225)
  *   82  'n'  Notes          wave 14   (Amendment 214)
- *   83  't'  Actions        wave 15   (Amendment 224)
  *   84  'r'  Repeating      wave 14   (Amendment 216)
- *   90  '9'  Settings       W0        (Amendment 47)
- *   99  '0'  Diagnostics    W0
+ *   90  's'  Settings       W0        (Amendment 47; '9' until Amendment 225)
+ *   99  'd'  Diagnostics    W0        ('0' until Amendment 225)
  *
  * A screen with `tab: false` is registered and routable — `navigate('spawn')` still
  * reaches it — but has no nav chip and no hotkey. Spawn is one: you start work FROM a

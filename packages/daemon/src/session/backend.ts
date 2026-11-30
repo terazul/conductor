@@ -92,8 +92,9 @@ export interface RunnerScope {
    */
   roles?: { id: string; tier?: string; model?: string; reads?: boolean }[];
   /**
-   * Amendment 224: it has Actions to do, so it is given `action_next` and `action_close` (over the
-   * same endpoint for Claude and Codex, in-process for Copilot and OpenRouter). Absent otherwise.
+   * Amendments 224, 225: the Actions tools, `actions_list`, `action_add`, `action_update`, `action_next`
+   * and `action_close` (over the same endpoint for Claude and Codex, in-process for Copilot and
+   * OpenRouter). Every agent's run has them.
    */
   actions?: boolean;
   model: string;

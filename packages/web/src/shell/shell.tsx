@@ -255,16 +255,16 @@ function StatusBar() {
         <kbd>⏎</kbd> answer next blocked agent
       </span>
       <span>
-        <kbd>9</kbd> settings
+        <kbd>s</kbd> settings
       </span>
       <span>
-        <kbd>0</kbd> diagnostics
+        <kbd>d</kbd> diagnostics
       </span>
       <span>
         <kbd>n</kbd> notes
       </span>
       <span>
-        <kbd>t</kbd> actions
+        <kbd>m</kbd> metrics
       </span>
       <span>
         <kbd>r</kbd> repeating

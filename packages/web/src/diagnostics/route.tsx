@@ -349,7 +349,7 @@ function Empty({ children }: { children: React.ReactNode }) {
 export const screen: ScreenDef = {
   id: 'diagnostics',
   label: 'Diagnostics',
-  hotkey: '0',
+  hotkey: 'd',
   order: 99,
   Component: Diagnostics,
 };

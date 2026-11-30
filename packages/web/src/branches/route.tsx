@@ -5,7 +5,7 @@
  * Rebase onto main (N3), each confirmed; a pushed branch's rebase warns that its next push
  * needs a force, which Conductor never does.
  *
- *   order 65 · hotkey 7. Registered by main.tsx's `./＊/route.tsx` glob, like every screen.
+ *   order 65 · hotkey 8 (7 until Amendment 225). Registered by main.tsx's `./＊/route.tsx` glob, like every screen.
  *
  * WHICH PROJECT. The one the route names (`openBranches(projectId)`), else the one you
  * were last on (`recall()`, which the Project and Agent screens keep up to date). The
@@ -937,7 +937,7 @@ function NoProject({ projectId, projects }: { projectId: string | null; projects
 export const screen: ScreenDef = {
   id: 'branches',
   label: 'Branches',
-  hotkey: '7',
+  hotkey: '8',
   order: 65,
   Component: Branches,
 };

@@ -215,7 +215,7 @@ console.log('\n5 · screen 7 is Branches, and nothing else claims 7');
 {
   const route = src('./route.tsx');
   const def = route.slice(route.indexOf('export const screen'));
-  check("route.tsx registers id 'branches', hotkey '7', order 65", /id:\s*'branches'/.test(def) && /hotkey:\s*'7'/.test(def) && /order:\s*65/.test(def), def.slice(0, 200));
+  check("route.tsx registers id 'branches', hotkey '8' (7 until Amendment 225), order 65", /id:\s*'branches'/.test(def) && /hotkey:\s*'8'/.test(def) && /order:\s*65/.test(def), def.slice(0, 200));
   check('its header uses the shared crumb', /className="ui-crumb"/.test(route) && /<b>branches<\/b>/.test(route));
   check('it re-reads on focus, on a branches frame, and from an action\'s answer', /addEventListener\('focus'/.test(route) && /onBranchesChanged/.test(route) && /accept\(res\.branches\)/.test(route));
   check('errors go through errorText', /errorText\(err\)/.test(route));
@@ -229,13 +229,13 @@ console.log('\n5 · screen 7 is Branches, and nothing else claims 7');
     try {
       if (!statSync(new URL(`${dir}/`, root)).isDirectory()) continue;
       const text = readFileSync(url, 'utf8');
-      if (/hotkey:\s*'7'/.test(text)) claims.push(dir);
+      if (/hotkey:\s*'8'/.test(text)) claims.push(dir);
     } catch {
       /* no route.tsx in that directory */
     }
   }
-  check('no other ./*/route.tsx claims hotkey 7', claims.join() === 'branches', claims.join());
-  check('lib/screens.ts reserves 7 for Branches', /65\s+'7'\s+Branches/.test(src('../lib/screens.ts')));
+  check('no other ./*/route.tsx claims hotkey 8', claims.join() === 'branches', claims.join());
+  check('lib/screens.ts reserves 8 for Branches', /65\s+'8'\s+Branches/.test(src('../lib/screens.ts')));
   check('lib/verify.ts no longer uses 7 as a made-up hotkey', !/hotkey: '7'/.test(src('../lib/verify.ts')));
 
   const css = src('./branches.css');

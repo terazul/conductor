@@ -317,7 +317,7 @@ console.log('\n7 · the screen is registered, reachable on 8, and in both themes
 {
   const route = src('./route.tsx');
   const def = route.slice(route.indexOf('export const screen'));
-  check("it is a tab on 8, after Branches and before Settings", /id: 'metrics'/.test(def) && /hotkey: '8'/.test(def) && /order: 80/.test(def) && !/tab: false/.test(def), def);
+  check("it is a tab on m (8 until Amendment 225), after Branches and before Settings", /id: 'metrics'/.test(def) && /hotkey: 'm'/.test(def) && /order: 80/.test(def) && !/tab: false/.test(def), def);
   check('its range is remembered as a setting, not in the browser', route.includes('RANGE_KEY') && RANGE_KEY === 'conductor.metricsRange' && !/localStorage/.test(route));
   check('its project is a setting too, read through asProject, and the picker writes it', route.includes('PROJECT_KEY') && /asProject\(useSetting\(PROJECT_KEY\), projects\)/.test(route) && /writeSetting\(PROJECT_KEY, e\.target\.value \|\| null\)/.test(route) && /projectChoices\(projects\)/.test(route) && /aria-label="project"/.test(route));
   check('an answer for another project is never shown as this one', /\(resp\.project\?\.id \?\? null\) === projectId/.test(route) && /\[range, projectId\]/.test(route));
@@ -331,8 +331,8 @@ console.log('\n7 · the screen is registered, reachable on 8, and in both themes
   check("and the daemon's route takes exactly these ranges", /RANGES: readonly MetricsRange\[\] = \['today', '7d', 'all'\]/.test(daemon) && RANGES.length === 3);
   const nav = src('../shell/nav.ts');
   check("nav.ts has SCREEN.metrics = 'metrics' and openMetrics", /metrics:\s*'metrics'/.test(nav) && /export function openMetrics/.test(nav));
-  check('the status bar says 1–8, and 9 and 0 are still Settings and Diagnostics', /<kbd>1<\/kbd>–<kbd>8<\/kbd> screens/.test(src('../shell/shell.tsx')) && /hotkey: '9'/.test(src('../settings/route.tsx')) && /hotkey: '0'/.test(src('../diagnostics/route.tsx')));
-  check('the reserved-slot table names 8', /'8'\s+Metrics/.test(src('../lib/screens.ts')));
+  check('the status bar says 1–8 and m metrics, and Settings and Diagnostics are s and d (Amendment 225)', /<kbd>1<\/kbd>–<kbd>8<\/kbd> screens/.test(src('../shell/shell.tsx')) && /<kbd>m<\/kbd> metrics/.test(src('../shell/shell.tsx')) && /hotkey: 's'/.test(src('../settings/route.tsx')) && /hotkey: 'd'/.test(src('../diagnostics/route.tsx')));
+  check('the reserved-slot table names m', /'m'\s+Metrics/.test(src('../lib/screens.ts')));
 
   // No other screen has 8, and none of the tabs shares a key.
   const keys: string[] = [];
@@ -346,7 +346,7 @@ console.log('\n7 · the screen is registered, reachable on 8, and in both themes
       }
     }
   }
-  check('no two screens share a key', new Set(keys).size === keys.length && keys.filter((k) => k === '8').length === 1, keys.join());
+  check('no two screens share a key', new Set(keys).size === keys.length && keys.filter((k) => k === 'm').length === 1, keys.join());
 
   // Both themes: every colour is a token, and every token it uses exists.
   const css = src('./metrics.css').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -395,7 +395,7 @@ console.log('\n7 · the screen is registered, reachable on 8, and in both themes
 
 console.log(
   failures === 0
-    ? "\nAmendment 122/136/165 web verify: PASS — a cost-per-day chart has a bar for every day of the range, scaled to the highest, in ink and in words, and none for a single day; time per turn says why it runs high; the retry rate is out of Claude's calls and says so when others ran; time is per turn, subagents included; speed is each model's own, averaged; the project picker is a setting, with a note on when its counts begin; each project's today, this month, monthly budget and total, over a budget in words (Amendment 182);" + ' every rate is two real counts divided or a dash; a token engine shows tokens and no dollars; the failed share leaves out your stop, a pause and a budget stop; time per turn and speed use only timed turns; the three ranges, the day table, the before-metrics line and its caveat read from a response alone; 8 is Metrics and nothing else; the status bar says 1–8; the stylesheet is tokens only, set for both themes.\n'
+    ? "\nAmendment 122/136/165 web verify: PASS — a cost-per-day chart has a bar for every day of the range, scaled to the highest, in ink and in words, and none for a single day; time per turn says why it runs high; the retry rate is out of Claude's calls and says so when others ran; time is per turn, subagents included; speed is each model's own, averaged; the project picker is a setting, with a note on when its counts begin; each project's today, this month, monthly budget and total, over a budget in words (Amendment 182);" + ' every rate is two real counts divided or a dash; a token engine shows tokens and no dollars; the failed share leaves out your stop, a pause and a budget stop; time per turn and speed use only timed turns; the three ranges, the day table, the before-metrics line and its caveat read from a response alone; m is Metrics and nothing else (8 until Amendment 225); the status bar says 1–8 and m; the stylesheet is tokens only, set for both themes.\n'
     : `\nAmendment 122/136/165 web verify: FAIL — ${failures} check(s) failed.\n`,
 );
 process.exit(failures === 0 ? 0 : 1);

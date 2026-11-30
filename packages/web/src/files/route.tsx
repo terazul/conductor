@@ -4,7 +4,7 @@
  * TRACK C owns this file. Registered by the glob in main.tsx (W0's), which is
  * why adding a screen means adding a file and never editing a router.
  *
- *   order 50 · hotkey 5 — the slot reserved for this track in CONTRACT.md §3.
+ *   order 50 · hotkey 6 (5 until Amendment 225) — the slot reserved for this track in CONTRACT.md §3.
  *
  * Layout follows mockups/conductor.html screen 5: a tree column (268px until you
  * drag its edge, F17) with the session diffstat pinned under it, and a pane that
@@ -969,7 +969,7 @@ function Bootstrap({ error, onOpened }: { error: string | null; onOpened: () => 
 export const screen: ScreenDef = {
   id: 'files',
   label: 'Files',
-  hotkey: '5',
+  hotkey: '6',
   order: 50,
   Component: Files,
 };

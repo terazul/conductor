@@ -58,7 +58,7 @@ const agent = (id: string, o: Partial<Agent> = {}): Agent => ({ id, jobId: 'j', 
 const agents = [agent('a1'), agent('a2', { status: 'stopped' }), agent('a3', { parentId: 'a1' }), agent('a4', { projectId: 'q' }), agent('a5', { name: 'Ada' } as Partial<Agent>)];
 check("the project's agents, not a stopped one nor a helper", assignable(agents, 'p').map((a) => a.id).join() === 'a1,a5');
 check('an agent reads by its name, else its role, else as removed', agentName(agents, 'a5') === 'Ada' && agentName(agents, 'a1') === 'developer' && agentName(agents, 'gone') === 'a removed agent' && agentName(agents, undefined) === null);
-check('the notice says whether the agent was told', /told\./.test(toldWords('sent')) && /when its turn ends/.test(toldWords('when done')) && /could not be told: folder gone/.test(toldWords('not told', 'folder gone')));
+check('the notice says whether the agent was told', /told\./.test(toldWords('sent')) && /after its first turn/.test(toldWords('when done')) && /could not be told: folder gone/.test(toldWords('not told', 'folder gone')));
 
 console.log('\n5 · the navigator has an Actions section, first of its sections, which are alphabetical');
 const tree = navTree([{ id: 'p', name: 'web', path: '/w', actions: [group('Release', [item(1, 'closed'), item(2, 'active')]), group('Auth', [])] }], [], [], []);
@@ -73,17 +73,17 @@ const at = (t: string): number => nav.indexOf(`title="${t}"`);
 check('the sections in alphabetical order: Actions, Agents, Files, Needs you', at('Actions') > 0 && at('Actions') < at('Agents') && at('Agents') < at('Files') && at('Files') < at('Needs you'));
 check('a group opens the Actions screen on it', /onClick=\{\(\) => openActions\(project\.id, g\.id\)\}/.test(nav));
 
-console.log('\n6 · the screen is registered, on t');
+console.log('\n6 · the screen is registered, on 3, between Project and Agent');
 const route = src('./route.tsx');
-check('id actions, label Actions, hotkey t, order 83', /id: 'actions',\s*label: 'Actions',\s*hotkey: 't',\s*order: 83,/.test(route));
-check('in the reserved table and the status bar', /83\s+'t'\s+Actions/.test(src('../lib/screens.ts')) && /<kbd>t<\/kbd> actions/.test(src('../shell/shell.tsx')));
+check('id actions, label Actions, hotkey 3, order 25: between Project and Agent (Amendment 225)', /id: 'actions',\s*label: 'Actions',\s*hotkey: '3',\s*order: 25,/.test(route));
+check('in the reserved table, between Project and Agent, which is 4 now', /20\s+'2'\s+Project[\s\S]*25\s+'3'\s+Actions[\s\S]*30\s+'4'\s+Agent/.test(src('../lib/screens.ts')) && /hotkey: '4'/.test(src('../agent/route.tsx')));
 check("not a, which is Needs You's allow always", /case 'a':/.test(src('../attention/route.tsx')) && !/hotkey: 'a'/.test(route));
 check('nav.ts opens it with the project and the group', /export function openActions\(projectId: string, groupId\?: string\)/.test(src('../shell/nav.ts')));
 check('only colour tokens in its CSS', !/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(src('./actions.css')));
 
 console.log(
   failures === 0
-    ? '\nAmendment 224 web verify: PASS — a group reads New, Active, Hold or Done from its items; an item is edited only while New or Assigned; groups by name, items in your order, dragged; given only to the project\'s own agents; the navigator lists them first, its sections alphabetical; t opens the screen.'
+    ? '\nAmendment 224 web verify: PASS — a group reads New, Active, Hold or Done from its items; an item is edited only while New or Assigned; groups by name, items in your order, dragged; given only to the project\'s own agents; the navigator lists them first, its sections alphabetical; 3 opens the screen, between Project and Agent.'
     : `\nAmendment 224 web verify: FAIL — ${failures} check(s) failed.`,
 );
 process.exit(failures === 0 ? 0 : 1);

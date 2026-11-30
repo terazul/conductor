@@ -95,7 +95,7 @@ export function QuestionCard({
         <div className="atn-cardbody">
           <div className="atn-note">
             This request arrived with no questions attached, so there is nothing to answer here.
-            Check Diagnostics (<kbd>0</kbd>) for the raw payload.
+            Check Diagnostics (<kbd>d</kbd>) for the raw payload.
           </div>
         </div>
         <SubmitStrip state={state} onRetry={onRetry} />

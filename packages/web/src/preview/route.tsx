@@ -424,7 +424,7 @@ function NoServers() {
 export const screen: ScreenDef = {
   id: 'preview',
   label: 'Preview',
-  hotkey: '6',
+  hotkey: '7',
   order: 60,
   Component: Preview,
 };

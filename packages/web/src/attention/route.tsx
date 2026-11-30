@@ -497,7 +497,7 @@ function editSeedFor(request: PendingRequest): string {
 export const screen: ScreenDef = {
   id: SCREEN_ID,
   label: 'Needs you',
-  hotkey: '4',
+  hotkey: '5',
   order: 40,
   Component: Attention,
 };

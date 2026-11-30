@@ -125,7 +125,7 @@ start: check-install $(RUN)
 	done
 	@echo ''
 	@echo "  ready → $(URL)"
-	@echo '  press 0 in the app for Diagnostics — it tells you whether the data is honest'
+	@echo '  press d in the app for Diagnostics — it tells you whether the data is honest'
 	@echo ''
 
 status:

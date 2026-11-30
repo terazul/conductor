@@ -20,7 +20,7 @@ Plan and architecture: [PLAN.md](PLAN.md) · Build rules and amendment log: [CON
 | `claude` | The Claude Code CLI, **authenticated**. The Agent SDK spawns it and inherits its credentials, so if `claude` works in your terminal, agents will run. |
 | optional: GitHub Copilot | To run agents on Copilot: a Copilot login (`copilot login`, `gh auth login`, or `GH_TOKEN`). The runtime ships with `@github/copilot-sdk`; nothing else to install. |
 | optional: Codex CLI signed in with ChatGPT | To use your ChatGPT subscription in Conductor. Run `codex login` as the daemon user, then select **ChatGPT (Codex)** in Spawn. |
-| optional: `OPENROUTER_API_KEY` | To run agents on OpenRouter's models. Or add the key in Settings (`9`). It is never shown, logged or sent anywhere but OpenRouter. |
+| optional: `OPENROUTER_API_KEY` | To run agents on OpenRouter's models. Or add the key in Settings (`s`). It is never shown, logged or sent anywhere but OpenRouter. |
 
 ```bash
 node -v && pnpm -v && claude --version
@@ -95,7 +95,7 @@ lsof -ti :7777 | xargs kill -9
 lsof -ti :5173 | xargs kill -9
 ```
 
-## First thing to do: press `0`
+## First thing to do: press `d`
 
 `0` is **Diagnostics**. It shows the raw feed — cursor position, entity counts,
 the event tail, the sparkline buckets, the attention queue. If a screen looks
@@ -226,7 +226,7 @@ Codex agents run independently. Helper pipelines, agent dependencies, and deferr
 | `CONDUCTOR_HOST` | daemon bind address (default `127.0.0.1`; keep it local) |
 | `CONDUCTOR_DATA` | where Conductor keeps its database and `settings.json` (default `~/.conductor`, created only once you allow it) |
 | `CONDUCTOR_DB` | sqlite path, instead of the one in `CONDUCTOR_DATA`. Skips the first-start question; settings then last as long as the daemon |
-| `CONDUCTOR_SLOTS` | max concurrent live agents when Settings (`9`) hasn't set one (default `7`) |
+| `CONDUCTOR_SLOTS` | max concurrent live agents when Settings (`s`) hasn't set one (default `7`) |
 | `OPENROUTER_API_KEY` | the OpenRouter key; wins over one saved in Settings |
 | `CONDUCTOR_DEFER_AFTER_MS` | hold→park threshold (default `90000`) |
 | `CONDUCTOR_TOKEN` | enables bearer auth; the web app sends `VITE_CONDUCTOR_TOKEN` |
