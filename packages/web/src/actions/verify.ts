@@ -11,7 +11,7 @@
 import { readFileSync } from 'node:fs';
 import type { ActionGroup, ActionItem, Agent } from '@conductor/shared';
 import { actionGroupStatus } from '@conductor/shared';
-import { addTarget, agentName, assignable, canEdit, dropOrder, groupsOf, holdMove, pickLabel, pickWith, pickedProjects, progress, togglePick, toldWords } from './actions.js';
+import { addTarget, agentLabelMap, agentName, assignable, canEdit, dropOrder, groupsOf, holdMove, pickLabel, pickWith, pickedProjects, progress, togglePick, toldWords } from './actions.js';
 import { navActionId, navId, navTree } from '../shell/navtree.js';
 import { CODEX_MODES } from '../spawn/autonomy.js';
 import { codexAutonomy } from '../spawn/engine.js';
@@ -59,7 +59,12 @@ console.log('\n4 · who it can be given to');
 const agent = (id: string, o: Partial<Agent> = {}): Agent => ({ id, jobId: 'j', projectId: 'p', role: 'developer', status: 'done', ...o }) as Agent;
 const agents = [agent('a1'), agent('a2', { status: 'stopped' }), agent('a3', { parentId: 'a1' }), agent('a4', { projectId: 'q' }), agent('a5', { name: 'Ada' } as Partial<Agent>)];
 check("the project's agents, not a stopped one nor a helper", assignable(agents, 'p').map((a) => a.id).join() === 'a1,a5');
-check('an agent reads by its name, else its role, else as removed', agentName(agents, 'a5') === 'Ada' && agentName(agents, 'a1') === 'developer' && agentName(agents, 'gone') === 'a removed agent' && agentName(agents, undefined) === null);
+const jobs = [{ id: 'j', prompt: 'Allow outbound networking per Codex chat please', name: undefined }, { id: 'j2', prompt: 'x', name: 'Nightly tests' }];
+const labels = agentLabelMap([agent('a1'), agent('a5', { name: 'Ada' } as Partial<Agent>), agent('a6', { jobId: 'j2' }), agent('a7', { jobId: 'j2' })], jobs);
+check('an agent reads by its name, else its role, always with its job, not its type alone', labels.get('a1') === 'developer · Allow outbound networking per Codex…' && labels.get('a5') === 'Ada · Allow outbound networking per Codex…', JSON.stringify([...labels]));
+check('two of one role in one job are told apart by their ids', labels.get('a6') === 'developer · Nightly tests · a6' && labels.get('a7') === 'developer · Nightly tests · a7', JSON.stringify([...labels]));
+check('a removed agent says so, and none is none', agentName(labels, 'a1') === labels.get('a1') && agentName(labels, 'gone') === 'a removed agent' && agentName(labels, undefined) === null);
+check('the give-to list names each agent by that label, with its status', /\{labels\.get\(a\.id\) \?\? a\.name \?\? a\.role\} \(\{a\.status\}\)/.test(src('./route.tsx')));
 check('the notice says whether the agent was told', /told\./.test(toldWords('sent')) && /after its first turn/.test(toldWords('when done')) && /could not be told: folder gone/.test(toldWords('not told', 'folder gone')));
 
 console.log('\n5 · the navigator has an Actions section, first of its sections, which are alphabetical');
