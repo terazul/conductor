@@ -65,6 +65,7 @@ export interface GitOptions {
   env?: Record<string, string>;
   /** Kill git after this long; 0 or absent means no limit, as before. */
   timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 /** Run git, return stdout. Throws GitError on non-zero exit. */
@@ -87,6 +88,7 @@ export async function gitBoth(
       cwd,
       maxBuffer: MAX_BUFFER,
       timeout,
+      ...(opts.signal ? { signal: opts.signal } : {}),
       env: {
         ...process.env,
         // Never let a git operation sit waiting for credentials or an editor.

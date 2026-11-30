@@ -237,6 +237,8 @@ export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export interface Autonomy {
   /** SDK permissionMode. */
   mode: 'default' | 'acceptEdits' | 'plan' | 'dontAsk' | 'bypassPermissions' | 'auto';
+  /** Codex can use repository-scoped GitHub tools. Defaults to off. */
+  allowGithub?: boolean;
   /** Allow outbound shell networking for this Codex agent. Defaults to off. */
   allowNetwork?: boolean;
   /** SDK allowedTools. */
@@ -355,6 +357,7 @@ export interface ProviderInfo {
     effort: boolean;
     planMode: boolean;
     helperTools: boolean;
+    githubTools?: boolean;
   };
 }
 

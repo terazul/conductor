@@ -822,6 +822,10 @@ console.log('\n15 · an engine other than Claude (Amendment 80)');
     unattended.some((s) => s.role === 'developer' && s.autonomy.mode === 'dontAsk') &&
       unattended.every((s) => !isReadOnlyRole(s.role) || s.autonomy.mode === 'plan'));
 
+  const github = specsOn(base, { provider: 'codex', caps: { ...copilotCaps, planMode: true }, model: 'gpt-test', budgetTokens: null, allowGithub: true });
+  check('GitHub is opt-in on Codex launch specs', github.every((s) => s.autonomy.allowGithub === true) &&
+    codex.every((s) => s.autonomy.allowGithub === undefined) && or.every((s) => s.autonomy.allowGithub === undefined));
+
   const bare = specsOn(base, { provider: 'copilot', caps: NONE, model: 'gpt-5', budgetTokens: null });
   check('an engine that can do nothing: no effort, no helpers, no cap at all when none is typed', bare.every((x) => !('effort' in x.autonomy) && !('helpers' in x) && !('budgetTokens' in x.autonomy) && x.autonomy.budgetUsd === null), JSON.stringify(bare[0]));
   check('an engine the daemon hasn\'t described is trusted with nothing; Claude with everything', capabilitiesOf('copilot', null) === NONE && capabilitiesOf('copilot', []) === NONE && capabilitiesOf(CLAUDE, null) === ALL_ON && capabilitiesOf('copilot', [{ id: 'copilot', unavailable: null, capabilities: copilotCaps }]) === copilotCaps);

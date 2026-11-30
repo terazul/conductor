@@ -200,6 +200,15 @@ path; and precedence is `deny` > `defer` > `ask` > `allow`.
 because Amendment 148 was published first from another session. Their commit messages keep the
 old numbers.*
 
+### Amendment 222 — **Repository-scoped GitHub tools for Codex**
+
+Allow GitHub is an opt-in per agent. The daemon exposes only the job repository through
+a turn-scoped local MCP server. It takes the target from origin and lets SSH resolve its
+identity, using the matching GitHub CLI account for API calls. Reads work in any job.
+Commits, a push of the assigned branch and PR creation require a job worktree. The
+agent's workspace mode controls whether those writes prompt. General shell networking
+is unchanged.
+
 ### Amendment 221 — **Codex agents via ChatGPT subscription**
 
 Conductor registers a Codex provider alongside the existing engines. The daemon owns

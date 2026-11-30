@@ -41,6 +41,8 @@ export interface BackendCapabilities {
   planMode: boolean;
   /** It can be given Conductor's helper tools, so it can orchestrate (Amendment 51). */
   helperTools: boolean;
+  /** Repository-scoped tools that can use the daemon’s GitHub credentials. */
+  githubTools?: boolean;
 }
 
 /** One model a provider offers. */

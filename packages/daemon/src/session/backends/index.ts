@@ -59,7 +59,7 @@ const openrouter: BackendFactory = {
 
 const codex: BackendFactory = {
   provider: 'codex',
-  capabilities: { defer: false, resume: true, costUsd: false, effort: true, planMode: true, helperTools: false },
+  capabilities: { defer: false, resume: true, costUsd: false, effort: true, planMode: true, helperTools: false, githubTools: true },
   listModels: codexModels,
   // Account status is asynchronous and checked by discovery, spawn, and the backend.
   unavailable: () => null,

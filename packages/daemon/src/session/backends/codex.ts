@@ -1,4 +1,5 @@
 /** Run Conductor agents on Codex using the daemon user's ChatGPT subscription. */
+import { randomUUID } from 'node:crypto';
 import type { Autonomy, CodexUsageResponse, CodexUsageWindow, EventPayload } from '@conductor/shared';
 import { arbiter } from '../../arbiter/index.js';
 import { broadcastSpend } from '../../daily.js';
@@ -8,6 +9,7 @@ import { modelAnswered } from '../alerts.js';
 import type { AgentBackend, ProviderModel, RunOpts, RunOutcome, RunnerScope } from '../backend.js';
 import { addSpendToday, finishRun, getAgent, setAgentSession, setAgentUsage, startRun } from '../store.js';
 import { toolLabel, toolSummary } from '../translate.js';
+import { serveCodexGithub } from './codex-github.js';
 import { array, type CodexConnection, codexRuntime, type Json, object, string } from './codex-client.js';
 
 type End = { error?: string; interrupted?: boolean };
@@ -119,6 +121,7 @@ export class CodexBackend implements AgentBackend {
     this.#live = true;
     const ended = new Promise<End>((resolve) => { this.#end = resolve; });
     let off: (() => void) | undefined;
+    let github: Awaited<ReturnType<typeof serveCodexGithub>> | null = null;
 
     try {
       const problem = codexAutonomyProblem(scope.autonomy);
@@ -129,11 +132,33 @@ export class CodexBackend implements AgentBackend {
       const mode = scope.autonomy.mode;
       const readOnly = mode === 'plan';
       const approvalPolicy = readOnly || mode === 'dontAsk' ? 'never' : 'on-request';
+      if (scope.autonomy.allowGithub && opts.prompt) {
+        try {
+          github = await serveCodexGithub(this.#db, scope, (name, input, signal) => this.#ask(name, randomUUID(), input, undefined, signal));
+        } catch (err) {
+          this.#emit({ kind: 'text', text: `GitHub tools are unavailable: ${errorLine(err)}` });
+        }
+      }
+      const instructions = [
+        scope.systemPrompt,
+        github ? 'Use the conductor_github tools for GitHub operations. The tools act on this job’s repository with its configured credentials.' : null,
+      ].filter(Boolean).join('\n\n');
       const config = {
         cwd: scope.worktreePath, model: scope.model, modelProvider: 'openai',
         approvalPolicy, approvalsReviewer: 'user',
         sandbox: readOnly ? 'read-only' : 'workspace-write',
-        ...(scope.systemPrompt ? { developerInstructions: scope.systemPrompt } : {}),
+        config: {
+          mcp_servers: {
+            conductor_github: {
+              url: github?.url ?? 'http://127.0.0.1:1/',
+              enabled: github !== null,
+              // The local server checks permission and handles write approvals itself.
+              default_tools_approval_mode: 'approve',
+              tool_timeout_sec: 300,
+            },
+          },
+        },
+        ...(instructions ? { developerInstructions: instructions } : {}),
       };
       const opened = this.#threadId
         ? await client.call('thread/resume', { ...config, threadId: this.#threadId })
@@ -179,6 +204,7 @@ export class CodexBackend implements AgentBackend {
       await this.#interruptTurn();
     } finally {
       this.#asks.abort();
+      github?.close();
       this.#live = false;
       off?.();
       for (const toolUseId of this.#items.keys()) {
@@ -297,9 +323,9 @@ export class CodexBackend implements AgentBackend {
     client.reply(id, { decision: allowed ? 'accept' : 'decline' });
   }
 
-  #ask(toolName: string, toolUseId: string, input: Json, cwd?: string) {
+  #ask(toolName: string, toolUseId: string, input: Json, cwd?: string, signal = this.#asks.signal) {
     return arbiter().requestPermission({
-      agentId: this.agentId, toolName, toolUseId, input, cwd: cwd || this.#scope.worktreePath, signal: this.#asks.signal,
+      agentId: this.agentId, toolName, toolUseId, input, cwd: cwd || this.#scope.worktreePath, signal: AbortSignal.any([this.#asks.signal, signal]),
     });
   }
 

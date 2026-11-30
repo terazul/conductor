@@ -410,6 +410,17 @@ export function Composer({ agent }: { agent: Agent }) {
    * (`{ ...agent.autonomy, ...body.autonomy }`), so the tool lists and the budget cap
    * are preserved rather than blanked by omission.
    */
+  const toggleGithub = async (): Promise<void> => {
+    const allowGithub = autonomy.allowGithub !== true;
+    setDraft({ ...autonomy, allowGithub });
+    const ok = await policy.run(
+      allowGithub ? 'Enabling GitHub' : 'Disabling GitHub',
+      () => setAutonomy(agent.id, { autonomy: { allowGithub } }),
+      allowGithub ? 'GitHub tools will be available on the next turn.' : 'GitHub access disabled.',
+    );
+    if (!ok) setDraft(null);
+  };
+
   const pickMode = async (mode: Autonomy['mode']) => {
     if (mode === autonomy.mode) return;
     setDraft({ ...autonomy, mode });
@@ -660,6 +671,18 @@ export function Composer({ agent }: { agent: Agent }) {
           {open && (
           <>
           {!codex && <span className="ui-lab">guardrails</span>}
+          {codex && (
+            <button
+              type="button"
+              className={`ag-pill${autonomy.allowGithub ? ' is-on' : ''}`}
+              aria-pressed={autonomy.allowGithub === true}
+              title={caps.githubTools ? 'Use the project’s GitHub origin. Writes require a job worktree.' : 'GitHub tools require the updated Conductor daemon.'}
+              onClick={() => void toggleGithub()}
+              disabled={policy.busy || !caps.githubTools}
+            >
+              Allow GitHub
+            </button>
+          )}
           {codex && !codexReadOnly && (
             <button
               type="button"

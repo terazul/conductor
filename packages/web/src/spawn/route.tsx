@@ -325,6 +325,7 @@ function Spawn() {
   /** How the agents interact with you, for the whole launch (Amendment 65). */
   const [mode, setMode] = useState<Autonomy['mode']>(start.mode);
   const [codexMode, setCodexMode] = useState<Autonomy['mode']>('default');
+  const [allowGithub, setAllowGithub] = useState(false);
   /** The exact id picked per role. A role with none keeps its preset's tier — the default. */
   const [ownPicks, setPicks] = useState<RoleModels>(() =>
     start.model ? pickAll(presetById(start.preset), start.model) : {},
@@ -351,8 +352,8 @@ function Spawn() {
   const tokenCap = 'cap' in tokenParse ? tokenParse.cap : null;
   const tokenWhy = !claude && !caps.costUsd && 'why' in tokenParse ? tokenParse.why : null;
   const launchOn = useMemo<EngineLaunch>(
-    () => ({ provider, caps, model: engineModel.trim(), budgetTokens: tokenCap }),
-    [provider, caps, engineModel, tokenCap],
+    () => ({ provider, caps, model: engineModel.trim(), budgetTokens: tokenCap, ...(codex && caps.githubTools && allowGithub ? { allowGithub: true } : {}) }),
+    [provider, caps, engineModel, tokenCap, codex, allowGithub],
   );
   /** Plan mode, on an engine without it, is sent — and shown — as "ask me". */
   const launchMode = codex ? codexMode : mode;
@@ -1385,6 +1386,18 @@ function Spawn() {
          * ask you — which is the only thing that glyph is allowed to mean.
          */}
         <div className="sp-pills">
+          {codex && (
+            <button
+              type="button"
+              className="sp-pill"
+              aria-pressed={allowGithub}
+              title={caps.githubTools ? 'Use the project’s GitHub origin. Writes require a job worktree.' : 'GitHub tools require the updated Conductor daemon.'}
+              disabled={!caps.githubTools}
+              onClick={() => setAllowGithub(!allowGithub)}
+            >
+              Allow GitHub
+            </button>
+          )}
           {!codex && PILLS.map((p) => {
             const on = pills[p.id] === true;
             const warns = p.interruptsWhenOff === true && !on;

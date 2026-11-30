@@ -24,6 +24,7 @@ export interface EngineLaunch {
   model: string;
   /** Tokens per agent per day, input plus output, for an engine without dollars. Null is uncapped. */
   budgetTokens: number | null;
+  allowGithub?: boolean;
 }
 
 /**
@@ -44,7 +45,7 @@ export function autonomyOn(a: Autonomy, l: EngineLaunch): Autonomy {
   const { effort, budgetTokens: _dropped, ...rest } = a;
   return {
     ...rest,
-    ...(l.provider === CODEX ? codexAutonomy(rest) : { mode: modeOn(a.mode, l.caps) }),
+    ...(l.provider === CODEX ? codexAutonomy({ ...rest, ...(l.allowGithub ? { allowGithub: true } : {}) }) : { mode: modeOn(a.mode, l.caps) }),
     ...(l.caps.costUsd
       ? { budgetUsd: a.budgetUsd }
       : { budgetUsd: null, ...(l.budgetTokens !== null ? { budgetTokens: l.budgetTokens } : {}) }),
