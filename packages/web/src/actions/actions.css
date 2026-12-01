@@ -88,6 +88,11 @@
   gap: 10px;
 }
 
+/* Each part at its full height, so an open form or a long list scrolls the pane rather than being squeezed. */
+.ac-pane > * {
+  flex-shrink: 0;
+}
+
 .ac-pane-head {
   display: flex;
   align-items: center;
@@ -214,7 +219,13 @@
   align-items: center;
 }
 
+/*
+ * Not `flex: 1` as the one-line inputs are: in the form's column that sized it from the form, so dragging
+ * it taller grew past its box. Its own height, so the form, its item and the pane grow with it.
+ */
 .ac-desc {
+  flex: none;
+  min-height: 4.5em;
   resize: vertical;
   font-family: var(--sans);
 }

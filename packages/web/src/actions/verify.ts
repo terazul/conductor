@@ -164,6 +164,11 @@ check('the counts, the tree, the Agent tabs and the desktop notices read only wh
 check('the top bar lights only for what needs you, and says "N updates" quietly', /const alerts = useNeedsAlerts\(\);\s*const updates = useStatusAlerts\(\);/.test(src('../shell/shell.tsx')) && /update\{updates\.length === 1 \? '' : 's'\}/.test(src('../shell/shell.tsx')));
 check('Needs You lists updates after, folded, with dismiss all', /<UpdatesSection updates=\{updates\} card=\{card\} \/>/.test(src('../attention/route.tsx')) && /dismiss all/.test(src('../attention/route.tsx')) && /Promise\.allSettled\(updates\.map\(\(a\) => dismissAlert\(a\.id\)\)\)/.test(src('../attention/route.tsx')));
 
+console.log('\n14 · the description box grows its box');
+const css = src('./actions.css');
+check('the description keeps its own height, not flex: 1, so the form grows as it is dragged taller', /\.ac-desc \{\s*flex: none;[\s\S]{0,60}resize: vertical;/.test(css));
+check('and the pane never squeezes its parts: it scrolls', /\.ac-pane > \* \{\s*flex-shrink: 0;/.test(css));
+
 console.log(
   failures === 0
     ? '\nAmendment 224 web verify: PASS — a group reads New, Active, Hold or Done from its items; an item is edited only while New or Assigned; groups by name, items in your order, dragged; given only to the project\'s own agents; the navigator lists them first, its sections alphabetical; 3 opens the screen, between Project and Agent.'
