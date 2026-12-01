@@ -3868,6 +3868,19 @@ async function main(): Promise<void> {
     check('and a group not there is refused', callTool('agt_act2', 'action_group_delete', { group: 'nope' }).isError === true);
     now = (await groups()).find((x) => x.id === g!.id)!;
 
+    // You delete several at once (Action #5): all checked first.
+    callTool('agt_act2', 'action_add', { group: 'Bulk', name: 'a' });
+    callTool('agt_act2', 'action_add', { group: 'Bulk', name: 'b' });
+    callTool('agt_act2', 'action_add', { group: 'Bulk', name: 'c' });
+    const bulk = () => groups().then((gs) => gs.find((x) => x.name === 'Bulk')!);
+    const bulkIds = (await bulk()).items.map((i) => i.id);
+    const refusedBulk = await send('POST', `${acts}/items/delete`, { itemIds: [bulkIds[0], 'act_nope'] });
+    check('deleting several: one not there deletes none', refusedBulk.status === 404 && (await bulk()).items.length === 3);
+    const goneBulk = await send<Reply & { deleted?: number }>('POST', `${acts}/items/delete`, { itemIds: [bulkIds[0], bulkIds[2]] });
+    check('and the ones given go together', goneBulk.status === 200 && goneBulk.body.deleted === 2 && JSON.stringify((await bulk()).items.map((i) => i.name)) === '["b"]');
+    check('an empty list is refused', (await send('POST', `${acts}/items/delete`, { itemIds: [] })).status === 400);
+    callTool('agt_act2', 'action_group_delete', { group: 'Bulk' });
+
     const numbered = now.items.map((i) => i.number);
     await send('DELETE', `${acts}/items/${now.items[0]!.id}`);
     const fresh = (await add('One more')).body.project!.actions!.find((x) => x.id === g!.id)!.items.at(-1)!;

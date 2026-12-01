@@ -662,7 +662,7 @@ console.log('\n15 · an agent, launched stack and project can be renamed from th
 
   const nav = src('./Navigator.tsx');
   const css = src('./shell.css');
-  check("an agent's row has ✎ beside its button, and F2 on it renames", /<div className="sh-nav-dirrow">[\s\S]*?<RenameButton name=\{a\.label\} onClick=\{\(\) => setRenaming\(true\)\} \/>/.test(nav) && (nav.match(/if \(e\.key !== 'F2'\) return;/g) ?? []).length === 3);
+  check("an agent's row has ✎ beside its button, and F2 on it renames", /<div className="sh-nav-dirrow">[\s\S]*?<RenameButton name=\{a\.label\} onClick=\{\(\) => setRenaming\(true\)\} \/>/.test(nav) && (nav.match(/if \(e\.key !== 'F2'\) return;/g) ?? []).length === 4); // a project, a job, an agent, and an Action group (Action #6)
   check('saving it sends the name, or null when emptied', /await renameAgent\(a\.id, name \|\| null\);/.test(nav));
   check("a launched stack's heading has the same pencil and F2 rename", /<RenameButton name=\{job\.label\} onClick=\{\(\) => setRenaming\(true\)\} \/>/.test(nav) && /await renameJob\(job\.id, name \|\| null\);/.test(nav));
   check("a project's row has ✎ too, through the Fleet card's own editProject, and refuses an empty name", /<RenameButton name=\{project\.name\} onClick=\{\(\) => setRenaming\(true\)\} \/>/.test(nav) && /if \(!name\) throw new Error\('A project needs a name\.'\);\s*await editProject\(project\.id, \{ name \}\);/.test(nav));

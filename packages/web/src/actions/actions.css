@@ -456,3 +456,17 @@
   border-left: 2px solid var(--need);
   padding-left: 8px;
 }
+
+/* Deleting several at once (Action #5): a box on each item, and the bar above them. */
+.ac-pickbox {
+  flex: none;
+  margin: 0;
+  cursor: pointer;
+}
+
+.ac-pickbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}

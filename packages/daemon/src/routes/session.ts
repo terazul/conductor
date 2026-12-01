@@ -871,6 +871,24 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
       return { project: sendProject(req.params.projectId) };
     }),
   );
+  /**
+   * Several items deleted at once (Action #5): `{ itemIds }`, all of this project's. Every one is checked
+   * before any goes, so one that isn't there deletes nothing. An agent working on one is told to stop.
+   */
+  app.post<Pid>('/api/projects/:projectId/actions/items/delete', async (req, reply) =>
+    acting(reply, req.params.projectId, () => {
+      const ids = ((req.body ?? {}) as { itemIds?: unknown }).itemIds;
+      if (!Array.isArray(ids) || ids.length === 0 || !ids.every((x) => typeof x === 'string')) {
+        throw new ActionError('itemIds is the ids of the Actions to delete, at least one');
+      }
+      const items = [...new Set(ids as string[])].map((id) => itemIn(req.params.projectId, id));
+      for (const i of items) {
+        const was = deleteActionItem(db, i.id);
+        if (was) stop([was], `The user deleted #${i.number} ${i.name}.`);
+      }
+      return { deleted: items.length, project: sendProject(req.params.projectId) };
+    }),
+  );
   app.post<Iid>('/api/projects/:projectId/actions/items/:itemId/reopen', async (req, reply) =>
     acting(reply, req.params.projectId, () => {
       const i = itemIn(req.params.projectId, req.params.itemId);

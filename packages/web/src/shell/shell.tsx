@@ -28,14 +28,7 @@
  */
 
 import type { ShellDef } from '../lib/screens.js';
-import {
-  useAlerts,
-  useFeedStatus,
-  useMonthCorrection,
-  usePending,
-  useProjects,
-  useStatusBar,
-} from '../lib/store.js';
+import { useAlerts, useFeedStatus, useMonthCorrection, useNeedsAlerts, usePending, useProjects, useStatusAlerts, useStatusBar } from '../lib/store.js';
 import { alertWord, isOutage } from './describe.js';
 import { providerLabel } from '../lib/providers.js';
 import { openAttention } from './nav.js';
@@ -78,7 +71,9 @@ function useWaitClock(): number {
 
 function AttentionRail() {
   const pending = usePending();
-  const alerts = useAlerts();
+  // What needs you lights the rail; status (a merge, a budget warning) only says how many, quietly (Amendment 234).
+  const alerts = useNeedsAlerts();
+  const updates = useStatusAlerts();
   const projects = useProjects();
   const now = useWaitClock();
 
@@ -87,7 +82,13 @@ function AttentionRail() {
       <div className="sh-alert is-clear">
         <i className="sh-alert-off" aria-hidden="true" />
         <span>nothing needs you</span>
-        <em>every agent is running unattended</em>
+        {updates.length > 0 ? (
+          <button type="button" className="sh-alert-updates" onClick={openAttention} title="Merges and warnings: status, nothing to do. See them in Needs you.">
+            {updates.length} update{updates.length === 1 ? '' : 's'}
+          </button>
+        ) : (
+          <em>every agent is running unattended</em>
+        )}
       </div>
     );
   }

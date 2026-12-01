@@ -28,7 +28,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { AlwaysOnDef } from '../lib/screens.js';
 import { currentRoute, navigate, onNavigate } from '../lib/nav.js';
 import { markAgentSeen, markJobsSeen, seenOnAgent, startSeenOnce, useTabVisible, useUnseenJobs } from '../lib/seen.js';
-import { useAgents, useAlerts, useJobs, usePending, useProjects, useStatusBar } from '../lib/store.js';
+import { useAgents, useJobs, useNeedsAlerts, usePending, useProjects, useStatusBar } from '../lib/store.js';
 import { startAcksOnce } from '../lib/replies.js';
 import { openProject, recall, SCREEN as SHELL } from '../shell/nav.js';
 import { jobLine } from '../shell/navtree.js';
@@ -41,7 +41,8 @@ const SCREEN = 'attention';
 
 function Notifier() {
   const pending = usePending();
-  const rawAlerts = useAlerts();
+  // No desktop notice or chime for a status alert (Amendment 234): a merge is news, not a call for you.
+  const rawAlerts = useNeedsAlerts();
   const agents = useAgents();
   const projects = useProjects();
   const jobs = useJobs();

@@ -895,3 +895,51 @@
   outline: 2px solid var(--ink);
   outline-offset: 1px;
 }
+
+/* Status alerts (Amendment 234): after what needs you, folded to one quiet line. */
+.atn-updates {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.atn-updates-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.atn-updates-tog,
+.atn-updates-clear {
+  font: inherit;
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: var(--ink2);
+  cursor: pointer;
+  padding: 2px 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.atn-updates-tog em {
+  color: var(--ink3);
+  font-style: normal;
+}
+
+.atn-updates-clear {
+  margin-left: auto;
+  border-color: var(--line2);
+}
+
+.atn-updates-tog:hover,
+.atn-updates-clear:hover:not(:disabled) {
+  color: var(--ink);
+  border-color: var(--line2);
+}

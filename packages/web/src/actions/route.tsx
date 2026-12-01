@@ -52,6 +52,7 @@ import {
   assign,
   deleteGroup,
   deleteItem,
+  deleteItems,
   orderItems,
   patchGroup,
   patchItem,
@@ -65,12 +66,12 @@ function Notice({ cmd }: { cmd: CommandHandle }) {
 }
 
 /** A delete that asks once: the button, then "delete? yes · no" in its place. */
-function DeleteButton({ what, busy, onDelete }: { what: string; busy: boolean; onDelete: () => void }) {
+function DeleteButton({ what, busy, onDelete, label = 'delete' }: { what: string; busy: boolean; onDelete: () => void; label?: string }) {
   const [asking, setAsking] = useState(false);
   if (!asking) {
     return (
       <button type="button" className="ac-btn ac-del" disabled={busy} title={`Delete ${what}`} onClick={() => setAsking(true)}>
-        delete
+        {label}
       </button>
     );
   }
@@ -202,6 +203,8 @@ function ItemRow({
   focused,
   labels,
   blocked,
+  picked,
+  onPick,
 }: {
   project: Project;
   group: ActionGroup;
@@ -215,6 +218,9 @@ function ItemRow({
   labels: ReadonlyMap<string, string>;
   /** Why it is blocked (Amendment 231): its agent's reason, or that it stopped mid-way. Null when it isn't. */
   blocked: string | null;
+  /** Ticked for deleting with others (Action #5), and how to tick it. */
+  picked: boolean;
+  onPick: (on: boolean) => void;
 }) {
   const cmd = useCommand();
   const [open, setOpen] = useState(focused === true);
@@ -247,6 +253,14 @@ function ItemRow({
       }}
     >
       <div className="ac-item-row">
+        <input
+          type="checkbox"
+          className="ac-pickbox"
+          checked={picked}
+          aria-label={`Select #${item.number} to delete with others`}
+          title="Select it, to delete several at once"
+          onChange={(e) => onPick(e.target.checked)}
+        />
         <span className="ac-grip" aria-hidden="true" title="Drag to change the order">
           ⋮⋮
         </span>
@@ -342,6 +356,9 @@ function GroupPane({ project, group, agents, itemId }: { project: Project; group
   const jobs = useJobs();
   const labels = useMemo(() => agentLabelMap(allAgents, project.id, jobs), [allAgents, jobs, project.id]);
   const [renaming, setRenaming] = useState<string | null>(null);
+  // Items ticked for deleting together (Action #5); one that has gone since is dropped.
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const chosen = group.items.filter((i) => picked.has(i.id));
   const [dragging, setDragging] = useState<string | null>(null);
   const owner = agentName(labels, group.agentId);
   return (
@@ -369,6 +386,11 @@ function GroupPane({ project, group, agents, itemId }: { project: Project; group
               }
             }}
           />
+        )}
+        {renaming === null && (
+          <button type="button" className="ac-btn" title="Rename the group" onClick={() => setRenaming(group.name)}>
+            ✎ rename
+          </button>
         )}
         <span className={`ac-status is-${groupBlocked(group, allAgents) ? 'blocked' : group.status}`}>{groupBlocked(group, allAgents) ? 'Blocked' : GROUP_STATUS[group.status]}</span>
         <span className="ac-quiet">{progress(group)}</span>
@@ -407,6 +429,36 @@ function GroupPane({ project, group, agents, itemId }: { project: Project; group
       />
       <Notice cmd={adding} />
 
+      {group.items.length > 0 && (
+        <div className="ac-pickbar">
+          <button type="button" className="ac-btn" onClick={() => setPicked(new Set(group.items.filter((i) => i.status === 'closed').map((i) => i.id)))} disabled={!group.items.some((i) => i.status === 'closed')} title="Select every closed item, to delete them together">
+            select closed
+          </button>
+          <button type="button" className="ac-btn" onClick={() => setPicked(new Set(group.items.map((i) => i.id)))} title="Select every item">
+            select all
+          </button>
+          {chosen.length > 0 && (
+            <>
+              <button type="button" className="ac-btn" onClick={() => setPicked(new Set())}>
+                clear
+              </button>
+              <DeleteButton
+                what={`${chosen.length} item${chosen.length === 1 ? '' : 's'}: ${chosen.map((i) => `#${i.number}`).join(', ')}`}
+                label={`delete selected (${chosen.length})`}
+                busy={cmd.busy}
+                onDelete={() =>
+                  void cmd.run('Deleting them', async () => {
+                    const r = await deleteItems(project.id, chosen.map((i) => i.id));
+                    setPicked(new Set());
+                    return r;
+                  }, (r: { deleted: number }) => `deleted ${r.deleted}`)
+                }
+              />
+            </>
+          )}
+        </div>
+      )}
+
       {group.items.length === 0 ? (
         <p className="ac-empty">Nothing in {group.name} yet. Add what to do above; an agent works them top to bottom.</p>
       ) : (
@@ -425,7 +477,12 @@ function GroupPane({ project, group, agents, itemId }: { project: Project; group
           }}
         >
           {group.items.map((item) => (
-            <ItemRow key={item.id} project={project} group={group} item={item} agents={agents} dragging={dragging} setDragging={setDragging} focused={item.id === itemId} labels={labels} blocked={blockedWhy(item, allAgents)} />
+            <ItemRow key={item.id} project={project} group={group} item={item} agents={agents} dragging={dragging} setDragging={setDragging} focused={item.id === itemId} labels={labels} blocked={blockedWhy(item, allAgents)} picked={picked.has(item.id)} onPick={(on) => setPicked((was) => {
+              const next = new Set(was);
+              if (on) next.add(item.id);
+              else next.delete(item.id);
+              return next;
+            })} />
           ))}
         </ol>
       )}

@@ -9,15 +9,7 @@ import { useAgentLabel } from './label.js';
 import { readSetting, useSetting, writeSetting } from '../lib/settings.js';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Agent, Event } from '@conductor/shared';
-import {
-  useAgent,
-  useAgentEvents,
-  useAgents,
-  useJobs,
-  useAlerts,
-  usePending,
-  useProjects,
-} from '../lib/store.js';
+import { useAgent, useAgentEvents, useAgents, useJobs, useNeedsAlerts, usePending, useProjects } from '../lib/store.js';
 import { useNavParams } from '../lib/nav.js';
 import { SCREEN, highlight, openAgent, openProject, recall } from '../shell/nav.js';
 import { agentTabs } from './tabs.js';
@@ -559,7 +551,7 @@ export function AgentScreen() {
   const jobs = useJobs(agent?.projectId);
   const job = jobs.find((j) => j.id === agent?.jobId) ?? null;
   const allPending = usePending();
-  const allAlerts = useAlerts();
+  const allAlerts = useNeedsAlerts();
   // The agents whose latest reply you haven't ticked read; their tabs say so (Amendment 193).
   const toRead = useToRead();
   // Switching to an agent with nothing waiting closes the panel; answering the last one doesn't.
