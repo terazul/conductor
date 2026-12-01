@@ -200,6 +200,15 @@ path; and precedence is `deny` > `defer` > `ask` > `allow`.
 because Amendment 148 was published first from another session. Their commit messages keep the
 old numbers.*
 
+### Amendment 229 — **A group's agent hears of new work**
+
+Asked 1 Dec: *"when I add new tasks to a group, it does not pick up the new tasks, see #6 in broa under
+Questions?"*. #6 was Assigned to the group's agent at once (Amendment 224), but only giving a group or
+reopening an item told the agent, and this one had finished #5 and been told "nothing left". Now the agent a
+group is given to is told (`giveActions`) when an item is added to the group, by you or by another agent's
+`action_add`, when an item of its comes off Hold, and when the group comes off Hold. Not while the group is
+held, and not while that agent has an Active item: its next `action_next` finds the new one anyway.
+
 ### Amendment 228 — **A ChatGPT orchestrator, with helpers on a second ChatGPT model**
 
 Asked 30 Nov: *"codex agents run independently, how do I get a chatgpt that has an orchestrator that sends work

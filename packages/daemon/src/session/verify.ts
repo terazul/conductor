@@ -3750,13 +3750,18 @@ async function main(): Promise<void> {
     check('one agent per group: another is refused', (await send('POST', `${acts}/assign`, { agentId: 'agt_act2', groupId: g!.id })).status === 409);
     check('an agent that is not the project\'s is refused', (await send('POST', `${acts}/assign`, { agentId: 'agt_nope', groupId: g!.id })).status === 400);
     check('every agent has the Actions tools, given work or not (Amendment 225)', sup.toolAccess('agt_act').actions === true && sup.toolAccess('agt_act2').actions === true && JSON.stringify(toolsFor({ actions: true }).map((t) => t.name)) === JSON.stringify(ACTS) && toolsFor({}).length === 0);
+    const toldOf = (agentId: string, what: RegExp) => listScheduled(db).filter((m) => m.agentId === agentId && what.test(m.text)).length;
     const late = await add('Update the docs');
     check('an item added to a given group is Assigned to its agent at once', late.body.project!.actions!.find((x) => x.id === g!.id)!.items.at(-1)?.status === 'assigned');
+    check('and its agent is told, so one that had finished picks it up (broa #6)', toldOf('agt_act', /added #\d+ Update the docs/) === 1 && late.body.told === 'when done', JSON.stringify(late.body.told));
 
     const first = callTool('agt_act', 'action_next', {});
     let now = (await groups()).find((x) => x.id === g!.id)!;
     check('action_next gives the first in order, made Active, and the group is Active', /Now active: #\d+ Write the changelog/.test(first.content[0]!.text) && /Every merged PR/.test(first.content[0]!.text) && now.items[0]!.status === 'active' && now.status === 'active', first.content[0]!.text);
     check('called again before closing, it gives the same one', /Still active: #\d+ Write the changelog/.test(callTool('agt_act', 'action_next', {}).content[0]!.text));
+    const busyAdd = await add('Add a screenshot');
+    check('an agent working on one of its Actions is not told of a new one: its next action_next finds it', toldOf('agt_act', /Add a screenshot/) === 0 && busyAdd.body.told === undefined);
+    await send('DELETE', `${acts}/items/${busyAdd.body.project!.actions!.find((x) => x.id === g!.id)!.items.at(-1)!.id}`);
     check('an Active one can no longer be edited', (await send('PATCH', `${acts}/items/${now.items[0]!.id}`, { name: 'renamed' })).status === 409);
     check('a New or Assigned one can', (await send('PATCH', `${acts}/items/${now.items[1]!.id}`, { description: 'git tag v2.1', priority: 1 })).status === 200);
     check('only its agent closes it', callTool('agt_act2', 'action_close', { number: now.items[0]!.number, summary: 'x' }).isError === true);
@@ -3775,7 +3780,9 @@ async function main(): Promise<void> {
     await send('PATCH', `${acts}/items/${now.items[2]!.id}`, { held: false });
     now = (await groups()).find((x) => x.id === g!.id)!;
     check('off Hold, an active one comes back Assigned, and a held one back to what it was', now.items[2]!.status === 'assigned' && now.items[1]!.status === 'hold');
+    const offHold = toldOf('agt_act', /off hold/);
     await send('PATCH', `${acts}/items/${now.items[1]!.id}`, { held: false });
+    check('an item taken off hold, back with an idle agent, is told to it', toldOf('agt_act', /off hold/) === offHold + 1);
     await send('PATCH', `${acts}/groups/${g!.id}`, { held: true });
     now = (await groups()).find((x) => x.id === g!.id)!;
     check('a held group reads Hold, and action_next gives nothing from it', now.status === 'hold' && /on hold/.test(callTool('agt_act', 'action_next', {}).content[0]!.text));

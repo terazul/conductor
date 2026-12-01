@@ -11,6 +11,7 @@
 
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type {
+  ActionGroup,
   AddAgentResponse,
   Agent,
   AgentSpec,
@@ -70,6 +71,7 @@ import { monthlyBudgetProblem } from '../daily.js';
 import { describeRule } from '../session/rules.js';
 import {
   ActionError,
+  projectActions,
   addActionGroup,
   addActionItem,
   assignActions,
@@ -816,6 +818,7 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
       if (group.held && !was.held) {
         stop(group.items.filter((i) => i.status === 'active' && i.agentId).map((i) => i.agentId!), `The user put the Action group ${group.name} on hold.`);
       }
+      if (was.held && !group.held && group.agentId) nudge(req.params.projectId, group.agentId, group, `The user took the Action group "${group.name}" off hold.`);
       return { group, project: sendProject(req.params.projectId) };
     }),
   );
@@ -837,7 +840,9 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
     acting(reply, req.params.projectId, () => {
       const g = groupIn(req.params.projectId, req.params.groupId);
       const item = addActionItem(db, g.id, (req.body ?? {}) as { name?: unknown; description?: unknown; priority?: unknown });
-      return reply.code(201).send({ item, project: sendProject(req.params.projectId) });
+      // Added to a group given to an agent, it is that agent's at once: told, so one that had finished picks it up.
+      const told = item.agentId ? nudge(req.params.projectId, item.agentId, g, `The user added #${item.number} ${item.name} to the Action group "${g.name}", which is yours.`) : null;
+      return reply.code(201).send({ item, ...(told ?? {}), project: sendProject(req.params.projectId) });
     }),
   );
   app.patch<Iid>('/api/projects/:projectId/actions/items/:itemId', async (req, reply) =>
@@ -845,6 +850,10 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
       const was = itemIn(req.params.projectId, req.params.itemId);
       const { item, stopped } = updateActionItem(db, was.id, (req.body ?? {}) as Record<string, unknown>);
       if (stopped) stop([stopped], `The user put #${item.number} ${item.name} on hold.`);
+      // Off hold and back with an agent: told, as a new one is.
+      if (was.status === 'hold' && item.status === 'assigned' && item.agentId) {
+        nudge(req.params.projectId, item.agentId, getActionGroup(db, item.groupId)!, `The user took #${item.number} ${item.name} off hold.`);
+      }
       return { item, project: sendProject(req.params.projectId) };
     }),
   );
@@ -865,6 +874,17 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
       return { item, project: sendProject(req.params.projectId) };
     }),
   );
+  /**
+   * Tell a group's agent there is work for it again (an item added, or something off hold), unless it
+   * is working on one of its Actions now, when its next action_next finds it anyway, or the group is held.
+   * Without this an agent that had finished its group, told "nothing left", never heard of the new one.
+   */
+  const nudge = (projectId: string, agentId: string, group: ActionGroup, what: string) => {
+    if (group.held) return null;
+    const busy = projectActions(db, projectId).some((g) => g.items.some((i) => i.agentId === agentId && i.status === 'active'));
+    if (busy) return null;
+    return give(agentId, `${what} Call action_next for it, do it, then action_close with its # and what you did.`);
+  };
   /** Sent now, or when its turn ends; refused only where a message would be (its folder gone). */
   const give = (agentId: string, text: string): { told: 'sent' | 'when done' | 'not told'; detail?: string } => {
     try {
