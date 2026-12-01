@@ -200,6 +200,19 @@ path; and precedence is `deny` > `defer` > `ask` > `allow`.
 because Amendment 148 was published first from another session. Their commit messages keep the
 old numbers.*
 
+### Amendment 231 — **A blocked task says it is blocked**
+
+Asked 1 Dec: *"when a task is blocked, it should give an indication that it is blocked"*. A seventh Actions tool,
+`action_blocked {number, reason}`, every agent's (Claude allows it outright): one of its own items it cannot finish
+without the user goes on hold (`held_from` assigned) with `blocked_reason` (`420_action_blocked.sql`; wire
+`ActionItem.blockedReason`), and it goes on to its next. `action_next`'s description tells it to block rather than
+end its turn with an item left active. Taking the item off hold, reopening or closing it clears the reason. A new
+derived alert, `action_blocked`, one per blocked item, `detail` its reason; its card, **Blocked**, has **done: take #N
+off hold**, which tells the agent (Amendment 229). The web reads an item as Blocked (`blockedWhy`) when it has a
+reason or its agent stopped with it Active (Amendment 230, whose card is now **Blocked: agent stopped**), and a group
+when one of its items is (`groupBlocked`): in amber on the Actions screen, with the reason, and in the navigator
+(`NavActionGroup.blocked` and its items'). A plain hold of yours is not Blocked.
+
 ### Amendment 230 — **An agent that stops mid-Action is in Needs You; Hold sends it on**
 
 Asked 1 Dec: *"how can I tell if an agent is stuck? on journeyinhand, the build assignments seem to be stalled"*,

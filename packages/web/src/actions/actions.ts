@@ -78,6 +78,21 @@ export function stalledItem(item: Pick<ActionItem, 'status' | 'agentId'>, agents
   return item.status === 'active' && agents.find((a) => a.id === item.agentId)?.status === 'done';
 }
 
+/**
+ * Why an item is blocked (Amendment 231), or null: what its agent needs, when it called `action_blocked`;
+ * or that its agent stopped mid-way, when it ended its turn with the item still Active (Amendment 230).
+ * Either way the item reads as Blocked, and Needs You has a card for it.
+ */
+export function blockedWhy(item: Pick<ActionItem, 'status' | 'agentId' | 'blockedReason'>, agents: readonly Pick<Agent, 'id' | 'status'>[]): string | null {
+  if (item.status === 'hold' && item.blockedReason) return item.blockedReason;
+  return stalledItem(item, agents) ? 'Its agent stopped with this still Active. Needs You has what it said.' : null;
+}
+
+/** Whether any item of a group is blocked: the group reads as Blocked. */
+export function groupBlocked(group: Pick<ActionGroup, 'items'>, agents: readonly Pick<Agent, 'id' | 'status'>[]): boolean {
+  return group.items.some((i) => blockedWhy(i, agents) !== null);
+}
+
 /** An agent as the rows show it: its label, or that it was removed. Null for none. */
 export function agentName(labels: ReadonlyMap<string, string>, id: string | undefined): string | null {
   if (!id) return null;

@@ -377,10 +377,10 @@ function ActionFold({ project, group, open }: { project: NavProject; group: NavA
           type="button"
           className="sh-nav-row sh-nav-fhead"
           onClick={() => openActions(project.id, group.id)}
-          title={`${group.name}: ${GROUP_STATUS[group.status]}, ${group.progress}`}
+          title={`${group.name}: ${group.blocked ? 'Blocked, ' : ''}${GROUP_STATUS[group.status]}, ${group.progress}`}
         >
           <span className="sh-nav-label">{group.name}</span>
-          <span className={`sh-nav-act is-${group.status}`}>{GROUP_STATUS[group.status]}</span>
+          <span className={`sh-nav-act is-${group.blocked ? 'blocked' : group.status}`}>{group.blocked ? 'Blocked' : GROUP_STATUS[group.status]}</span>
         </button>
       </div>
       {shown && (
@@ -392,11 +392,11 @@ function ActionFold({ project, group, open }: { project: NavProject; group: NavA
               type="button"
               className="sh-nav-row"
               onClick={() => openActions(project.id, group.id, i.id)}
-              title={`#${i.number} ${i.name}: ${ITEM_STATUS[i.status]}`}
+              title={`#${i.number} ${i.name}: ${i.blocked ? 'Blocked' : ITEM_STATUS[i.status]}`}
             >
               <span className="sh-nav-num">#{i.number}</span>
               <span className="sh-nav-label">{i.name}</span>
-              <span className={`sh-nav-act is-${i.status}`}>{ITEM_STATUS[i.status]}</span>
+              <span className={`sh-nav-act is-${i.blocked ? 'blocked' : i.status}`}>{i.blocked ? 'Blocked' : ITEM_STATUS[i.status]}</span>
             </button>
           ))}
         </div>

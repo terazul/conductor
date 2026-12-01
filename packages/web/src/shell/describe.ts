@@ -532,8 +532,11 @@ export function alertTitle(alert: Alert, agents: readonly Agent[]): { head: stri
       // Done with one of its Actions still Active (Amendment 230): its group waits behind it.
       return {
         head: who[0] ?? 'an agent',
-        subject: `stopped with #${alert.actionNumber ?? '?'} ${alert.actionName ?? 'an Action'} still active, so its group waits`,
+        subject: `is blocked: it stopped with #${alert.actionNumber ?? '?'} ${alert.actionName ?? 'an Action'} still active, so its group waits`,
       };
+    case 'action_blocked':
+      // It said it cannot finish this one without you, put it on hold and went on (Amendment 231).
+      return { head: who[0] ?? 'an agent', subject: `is blocked on #${alert.actionNumber ?? '?'} ${alert.actionName ?? 'an Action'} and needs you` };
     case 'budget_over': {
       if (alert.cause !== 'job_budget_over') return { head: who[0] ?? 'an agent', subject: overBudgetSentence(alert) };
       // A job's: named by the agents in it, since it has no name of its own on the wire.
@@ -592,7 +595,9 @@ export function alertWord(alert: Pick<Alert, 'kind' | 'cause' | 'gaveUp' | 'late
     case 'handoff_held':
       return 'stopped without handing off';
     case 'action_stalled':
-      return 'stopped mid-Action';
+      return 'blocked: agent stopped';
+    case 'action_blocked':
+      return 'Action blocked';
     case 'connection':
       if (isOutage(alert)) return `${providerLabel(alert.provider)} down`;
       if (alert.gaveUp) return 'model API gave up';

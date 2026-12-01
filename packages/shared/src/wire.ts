@@ -93,6 +93,11 @@ export interface ActionItem {
   agentId?: string;
   /** What the agent said when it closed it. */
   closeSummary?: string;
+  /**
+   * Amendment 231: why it is blocked, in its agent's words, when the agent called `action_blocked`. A
+   * blocked item is on hold, so its agent went on to its next; it reads as Blocked until it comes off hold.
+   */
+  blockedReason?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -974,7 +979,12 @@ export type AlertKind =
    * `actionItemId` say which; `detail` is the agent's last reply, its reason. Clears when the item
    * moves or the agent works again.
    */
-  | 'action_stalled';
+  | 'action_stalled'
+  /**
+   * An agent said it is blocked on one of its Actions (Amendment 231, `action_blocked`): it put it on hold
+   * and went on, and needs you. `detail` is what it needs. Clears when the item comes off hold.
+   */
+  | 'action_blocked';
 
 /**
  * Not a PendingRequest: a pending request is a tool call waiting for approve or deny,
@@ -1026,7 +1036,7 @@ export interface Alert {
    * that is gone. action_stalled (Amendment 230): the agent's last reply.
    */
   detail?: string;
-  /** action_stalled (Amendment 230): the Action left Active, by its #, name and id. */
+  /** action_stalled (Amendment 230), action_blocked (Amendment 231): the Action, by its #, name and id. */
   actionNumber?: number;
   actionName?: string;
   actionItemId?: string;

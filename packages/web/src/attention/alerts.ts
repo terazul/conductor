@@ -64,6 +64,8 @@ export type AlertAction =
    */
   | { id: 'action_carry_on'; agentId: string; number: number }
   | { id: 'action_hold'; agentId: string; projectId: string; itemId: string; number: number }
+  /** A blocked Action (Amendment 231): you gave it what it needed, so off hold, and its agent is told. */
+  | { id: 'action_unhold'; projectId: string; itemId: string; number: number }
   /**
    * An agent waiting to be tried again because the model couldn't be reached (Amendment 123):
    * try now, or give up and let it fail as it would have before retries.
@@ -212,6 +214,11 @@ export function alertActions(alert: Alert, agents: readonly Agent[]): AlertActio
         dismiss,
       ];
 
+    case 'action_blocked':
+      // Blocked, with what it needs on the card (Amendment 231). Taking it off hold tells its agent.
+      if (alert.actionNumber === undefined || !alert.actionItemId || !alert.projectId) return [...open, dismiss];
+      return [{ id: 'action_unhold', projectId: alert.projectId, itemId: alert.actionItemId, number: alert.actionNumber }, ...open, dismiss];
+
     case 'handoff_held':
       // The agent is done and the ones after it wait (Amendment 104). Handing off, with the
       // summary edited first, is the fix; replying to it, in the box on the card, is the other
@@ -359,7 +366,7 @@ export function alertNotice(
   const project = alertProject(alert, projects);
   const within = (t: string) => (project ? `${project} · ${t}` : t);
   // Worded like a request's notification, "demo · builder needs you", with the why below.
-  if (alert.kind === 'budget' || alert.kind === 'failed' || alert.kind === 'blocked_dep' || alert.kind === 'handoff_held' || alert.kind === 'folder_gone' || alert.kind === 'action_stalled') {
+  if (alert.kind === 'budget' || alert.kind === 'failed' || alert.kind === 'blocked_dep' || alert.kind === 'handoff_held' || alert.kind === 'folder_gone' || alert.kind === 'action_stalled' || alert.kind === 'action_blocked') {
     return { title: within(`${head} needs you`), body: `${head} ${subject}` };
   }
   // A warning (Amendment 124): the agent is still working, so it is not asking for you.

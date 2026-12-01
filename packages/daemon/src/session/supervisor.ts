@@ -96,7 +96,7 @@ import { rerunNote, rerunStatusNote } from './rerun.js';
 import { recordRunEnd } from './metrics.js';
 import type { AgentBackend } from './backend.js';
 import { createBackend } from './backends/index.js';
-import { actionsText, agentAddAction, agentUpdateAction, closeAction, getActionGroup, nextAction, projectActions, type NextAction } from './actions.js';
+import { actionsText, agentAddAction, agentUpdateAction, blockAction, closeAction, getActionGroup, nextAction, projectActions, type NextAction } from './actions.js';
 import { decideRetry, modelWaitNote, onRetryDue, retryBook, retryNote, type ApiFailure } from './retry.js';
 import { onOutageResume, outages, type ResumeAnswer } from './outage.js';
 import {
@@ -1845,6 +1845,13 @@ export class Supervisor implements AgentControl {
       }
     }
     return added;
+  }
+
+  /** `action_blocked` (Amendment 231): its agent cannot finish it; on hold, with why, and the agent goes on. */
+  actionBlocked(agentId: string, ref: unknown, reason: unknown): ReturnType<typeof blockAction> {
+    const blocked = blockAction(this.#db, agentId, ref, reason);
+    this.#pushActions(agentId);
+    return blocked;
   }
 
   /** `action_update` (Amendment 225): an item changed by an agent; another agent working on one it held is told. */

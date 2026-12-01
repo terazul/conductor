@@ -47,7 +47,7 @@
  */
 
 import type { ActionGroupStatus, ActionStatus, Agent, AgentStatus, Alert, Job, PendingRequest, Project } from '@conductor/shared';
-import { groupsOf, progress } from '../actions/actions.js';
+import { blockedWhy, groupBlocked, groupsOf, progress } from '../actions/actions.js';
 import { agentTabs } from '../agent/tabs.js';
 import { nestHelpers } from '../fleet/nest.js';
 import { requestTitle } from '../attention/describe.js';
@@ -162,8 +162,10 @@ export interface NavActionGroup {
   status: ActionGroupStatus;
   /** "3/7 closed", or "empty". */
   progress: string;
-  /** Its items in order, as its fold in the navigator lists them. */
-  items: { id: string; number: number; name: string; status: ActionStatus }[];
+  /** Its items in order, as its fold in the navigator lists them. `blocked`: it reads as Blocked (Amendment 231). */
+  items: { id: string; number: number; name: string; status: ActionStatus; blocked: boolean }[];
+  /** One of its items is blocked, so the group reads as Blocked (Amendment 231). */
+  blocked: boolean;
 }
 
 export interface NavProject {
@@ -292,7 +294,8 @@ export function navTree(
         name: g.name,
         status: g.status,
         progress: progress(g),
-        items: g.items.map((i) => ({ id: i.id, number: i.number, name: i.name, status: i.status })),
+        items: g.items.map((i) => ({ id: i.id, number: i.number, name: i.name, status: i.status, blocked: blockedWhy(i, agents) !== null })),
+        blocked: groupBlocked(g, agents),
       })),
       tags: tagsOf((a) => a.projectId === p.id, (r) => r.projectId === p.id, groups.flatMap(unseenOf)),
     };

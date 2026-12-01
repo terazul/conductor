@@ -54,7 +54,8 @@ const KIND: Record<AlertKind, { label: string; tone: string }> = {
   note_due: { label: 'Note due', tone: 'var(--need)' },
   blocked_dep: { label: 'Waiting', tone: 'var(--need)' },
   handoff_held: { label: 'Not handed off', tone: 'var(--need)' },
-  action_stalled: { label: 'Stopped mid-Action', tone: 'var(--need)' },
+  action_stalled: { label: 'Blocked: agent stopped', tone: 'var(--need)' },
+  action_blocked: { label: 'Blocked', tone: 'var(--need)' },
   reconnecting: { label: 'Reconnecting', tone: 'var(--need)' },
   budget_over: { label: 'Over its daily budget', tone: 'var(--need)' },
   finished: { label: 'Finished', tone: 'var(--need)' },
@@ -171,6 +172,10 @@ export function AlertCard({ alert, agents, projects, focused, onAgentScreen = fa
           SENT,
         );
         return;
+      case 'action_unhold':
+        // Off hold clears it as blocked, and the daemon tells its agent (Amendment 229).
+        void cmd.run(`Taking #${a.number} off hold`, () => patchItem(a.projectId, a.itemId, { held: false }), SENT);
+        return;
       case 'action_hold':
         // The daemon sends the agent on to its next Action when one is put on hold (Amendment 230).
         void cmd.run(`Holding #${a.number}`, () => patchItem(a.projectId, a.itemId, { held: true }), SENT);
@@ -284,7 +289,8 @@ export function AlertCard({ alert, agents, projects, focused, onAgentScreen = fa
         )}
         {alert.kind === 'folder_gone' && alert.detail !== undefined && <Kv k="folder" v={alert.detail} tone="var(--need)" />}
         {alert.kind === 'action_stalled' && alert.detail !== undefined && <Kv k="it said" v={alert.detail} tone="var(--need)" />}
-        {alert.detail !== undefined && alert.kind !== 'finished' && alert.kind !== 'merged' && alert.kind !== 'folder_gone' && alert.kind !== 'action_stalled' && <Kv k="sdk said" v={alert.detail} />}
+        {alert.kind === 'action_blocked' && alert.detail !== undefined && <Kv k="it needs" v={alert.detail} tone="var(--need)" />}
+        {alert.detail !== undefined && alert.kind !== 'finished' && alert.kind !== 'merged' && alert.kind !== 'folder_gone' && alert.kind !== 'action_stalled' && alert.kind !== 'action_blocked' && <Kv k="sdk said" v={alert.detail} />}
         {alert.endpoint !== undefined && <Kv k="endpoint" v={alert.endpoint} />}
         {alert.port !== undefined && <Kv k="port" v={String(alert.port)} />}
         {alert.kind === 'note_due' && alert.noteText !== undefined && (
@@ -502,6 +508,8 @@ function labelOf(a: AlertAction): string {
       return `tell it to carry on with #${a.number}`;
     case 'action_hold':
       return `hold #${a.number} and go on`;
+    case 'action_unhold':
+      return `done: take #${a.number} off hold`;
   }
 }
 
@@ -523,6 +531,8 @@ function titleOf(a: AlertAction): string | undefined {
       return 'Send it a message to go on with this Action, or say what it needs from you';
     case 'action_hold':
       return 'Put this Action on hold, so its group goes on without it, and tell the agent to take its next one';
+    case 'action_unhold':
+      return 'You have given it what it needed: take it off hold, and its agent is told to pick it up';
     case 'retry_now':
       return 'Try the model again now instead of waiting';
     case 'stop_retrying':

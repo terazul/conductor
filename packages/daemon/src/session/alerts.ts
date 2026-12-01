@@ -22,6 +22,7 @@
  *   folder_gone  a message to an agent was refused because its job's worktree is gone, and the
  *                agent did not fail, so `failed` doesn't say so (Amendment 199)
  *   action_stalled an agent ended its turn `done` with one of its Actions still Active (Amendment 230)
+ *   action_blocked an agent said it is blocked on one of its Actions, which it put on hold (Amendment 231)
  *
  * Failures, old budget pauses and dead servers are DERIVED from what is stored: the agent's
  * status, the status event that set it, and the dev server's row. A reload or a restart
@@ -175,6 +176,7 @@ export class Alerts {
       ...this.#blockedDeps(),
       ...this.#heldHandoffs(),
       ...this.#stalledActions(),
+      ...this.#blockedActions(),
       ...this.#serversDown(),
       ...this.#folderGone(),
       ...finishAlerts(this.#db),
@@ -769,6 +771,39 @@ export class Alerts {
         ...(said ? { detail: said.length > 1200 ? `${said.slice(0, 1200)}…` : said } : {}),
       };
     });
+  }
+
+  /**
+   * Actions an agent said it is blocked on (Amendment 231, `action_blocked`): on hold with its reason, which
+   * is the alert's detail. Derived from the item, so it clears when the item comes off hold (which clears
+   * the reason), is reopened, closed or deleted; its id carries when it was blocked, so a dismissal lasts
+   * until it is blocked again.
+   */
+  #blockedActions(): Alert[] {
+    let blocked: { id: string; number: number; name: string; project_id: string; agent_id: string | null; blocked_reason: string; updated_at: string; job_id: string | null }[];
+    try {
+      blocked = this.#db
+        .prepare(
+          `SELECT i.id, i.number, i.name, i.project_id, i.agent_id, i.blocked_reason, i.updated_at, a.job_id FROM action_items i
+             LEFT JOIN agents a ON a.id = i.agent_id WHERE i.status = 'hold' AND i.blocked_reason IS NOT NULL ORDER BY i.number`,
+        )
+        .all() as typeof blocked;
+    } catch {
+      return []; // A database from before 420_action_blocked.sql.
+    }
+    return blocked.map((b) => ({
+      id: `action_blocked:${b.id}:${b.updated_at}`,
+      kind: 'action_blocked' as const,
+      cause: 'blocked',
+      projectId: b.project_id,
+      jobId: b.job_id,
+      agentIds: b.agent_id ? [b.agent_id] : [],
+      since: b.updated_at,
+      actionNumber: b.number,
+      actionName: b.name,
+      actionItemId: b.id,
+      detail: b.blocked_reason,
+    }));
   }
 
   /** Dev servers whose last word was an unexpected `down`, and that are still registered. */

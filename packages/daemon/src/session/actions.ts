@@ -57,6 +57,8 @@ interface ItemRow {
   position: number;
   agent_id: string | null;
   close_summary: string | null;
+  /** 420_action_blocked.sql: undefined on a database from before it. */
+  blocked_reason?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -76,6 +78,7 @@ const toItem = (db: Db, r: ItemRow): ActionItem => ({
   status: r.status,
   ...(agentThere(db, r.agent_id) ? { agentId: r.agent_id } : {}),
   ...(r.close_summary ? { closeSummary: r.close_summary } : {}),
+  ...(r.blocked_reason ? { blockedReason: r.blocked_reason } : {}),
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 });
@@ -276,6 +279,8 @@ export function updateActionItem(
   }
   db.prepare('UPDATE action_items SET name = ?, description = ?, priority = ?, status = ?, held_from = ?, updated_at = ? WHERE id = ?')
     .run(name, description, priority, status, heldFrom, nowIso(), id);
+  // Off hold, it is no longer blocked (Amendment 231): whatever it needed, you are saying it has it.
+  if (r.status === 'hold' && status !== 'hold' && r.blocked_reason) db.prepare('UPDATE action_items SET blocked_reason = NULL WHERE id = ?').run(id);
   return { item: getActionItem(db, id)!, stopped };
 }
 
@@ -306,6 +311,7 @@ export function reopenActionItem(db: Db, id: string): ActionItem {
   if (r.status !== 'closed') throw new ActionError(`#${r.number} is ${r.status}: only a closed one is reopened`, 409);
   const g = groupRow(db, r.group_id)!;
   const agent = agentThere(db, g.agent_id) ? g.agent_id : null;
+  if (r.blocked_reason) db.prepare('UPDATE action_items SET blocked_reason = NULL WHERE id = ?').run(id);
   db.prepare("UPDATE action_items SET status = ?, agent_id = ?, close_summary = NULL, held_from = NULL, updated_at = ? WHERE id = ?")
     .run(agent ? 'assigned' : 'new', agent, nowIso(), id);
   return getActionItem(db, id)!;
@@ -416,6 +422,7 @@ export function closeAction(db: Db, agentId: string, ref: unknown, summary: unkn
   const text = typeof summary === 'string' ? summary.trim().slice(0, ACTION_DESCRIPTION_MAX) : '';
   if (!text) throw new ActionError('a summary is needed: what you did, and anything left for the user');
   db.prepare("UPDATE action_items SET status = 'closed', close_summary = ?, held_from = NULL, updated_at = ? WHERE id = ?").run(text, nowIso(), r.id);
+  if (r.blocked_reason) db.prepare('UPDATE action_items SET blocked_reason = NULL WHERE id = ?').run(r.id);
   const g = groupRow(db, r.group_id)!;
   const left = itemRows(db, g.id).filter((i) => i.status !== 'closed').length;
   return { item: getActionItem(db, r.id)!, group: g.name, left };
@@ -483,4 +490,20 @@ export function agentAddAction(db: Db, agentId: string, args: Record<string, unk
 export function agentUpdateAction(db: Db, agentId: string, args: Record<string, unknown>): { item: ActionItem; stopped: string | null } {
   const r = itemByNumber(db, agentId, args['number']);
   return updateActionItem(db, r.id, { name: args['name'], description: args['description'], priority: args['priority'], held: args['hold'] });
+}
+
+/**
+ * `action_blocked` (Amendment 231): one of the agent's own items it cannot finish without the user. It
+ * goes on hold, so the agent goes on to its next, keeping what the agent needs as its reason, which the
+ * Actions screen and Needs You show as Blocked. Only its own, and only one new, assigned or active.
+ */
+export function blockAction(db: Db, agentId: string, ref: unknown, reason: unknown): { item: ActionItem; group: string } {
+  const r = itemByNumber(db, agentId, ref);
+  if (r.agent_id !== agentId) throw new ActionError(`#${r.number} is not given to you: leave it`, 409);
+  if (r.status === 'closed') throw new ActionError(`#${r.number} is closed`, 409);
+  if (r.status === 'hold') throw new ActionError(`#${r.number} is already on hold: call action_next for your next one`, 409);
+  const why = typeof reason === 'string' ? reason.trim().slice(0, ACTION_DESCRIPTION_MAX) : '';
+  if (!why) throw new ActionError('a reason is needed: exactly what you need from the user to finish it');
+  db.prepare("UPDATE action_items SET status = 'hold', held_from = 'assigned', blocked_reason = ?, updated_at = ? WHERE id = ?").run(why, nowIso(), r.id);
+  return { item: getActionItem(db, r.id)!, group: groupRow(db, r.group_id)!.name };
 }

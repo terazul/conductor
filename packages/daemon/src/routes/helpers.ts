@@ -40,7 +40,9 @@ export const ACTION_CLOSE = 'action_close';
 export const ACTIONS_LIST = 'actions_list';
 export const ACTION_ADD = 'action_add';
 export const ACTION_UPDATE = 'action_update';
-const ACTION_TOOLS = new Set([ACTIONS_LIST, ACTION_ADD, ACTION_UPDATE, ACTION_NEXT, ACTION_CLOSE]);
+/** Amendment 231: an Action its agent cannot finish without the user. */
+export const ACTION_BLOCKED = 'action_blocked';
+const ACTION_TOOLS = new Set([ACTIONS_LIST, ACTION_ADD, ACTION_UPDATE, ACTION_NEXT, ACTION_CLOSE, ACTION_BLOCKED]);
 
 export const MCP_TOOLS = [
   {
@@ -127,8 +129,9 @@ export const MCP_TOOLS = [
     name: ACTION_NEXT,
     description:
       "Your next Action: the next thing the user gave you to do in this project's Actions, with its # and what it asks. " +
-      'It is marked active. Do it, then call action_close with its # and what you did. Call action_next again for the ' +
-      'one after; when it says there is nothing left, you are done.',
+      'It is marked active. Do it, then call action_close with its # and what you did. If you cannot finish it without ' +
+      'the user, call action_blocked instead of leaving it active. Call action_next again for the one after; when it ' +
+      'says there is nothing left, you are done.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -143,6 +146,22 @@ export const MCP_TOOLS = [
         summary: { type: 'string', description: 'What you did, the files you changed, and anything left for the user.' },
       },
       required: ['number', 'summary'],
+    },
+  },
+  {
+    name: ACTION_BLOCKED,
+    description:
+      'Say you are blocked on one of your Actions: you cannot finish it without the user (access or a password, a ' +
+      'decision, something only they can set up, like a DNS record). It goes on hold and shows as Blocked to the ' +
+      'user with your reason, and you go on: call action_next for your next one. Never end your turn with an Action ' +
+      'left active because you are stuck; block it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        number: { type: 'integer', description: "The Action's #." },
+        reason: { type: 'string', description: 'Exactly what you need from the user to finish it, and what you have done so far.' },
+      },
+      required: ['number', 'reason'],
     },
   },
 ];
@@ -279,6 +298,10 @@ export function callTool(agentId: string, name: string, args: Record<string, unk
     if (name === ACTION_UPDATE) {
       const item = supervisor().actionUpdate(agentId, args);
       return text(`#${item.number} ${item.name} is ${item.status}, P${item.priority}.`);
+    }
+    if (name === ACTION_BLOCKED) {
+      const { item, group } = supervisor().actionBlocked(agentId, args['number'], args['reason']);
+      return text(`#${item.number} is on hold as blocked, in ${group}; the user sees your reason. Call action_next for your next one.`);
     }
     if (name === ACTION_NEXT) {
       const next = supervisor().actionNext(agentId);

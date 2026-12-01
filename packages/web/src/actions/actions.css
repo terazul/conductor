@@ -444,14 +444,15 @@
   text-decoration: underline;
 }
 
-/* An Active item whose agent stopped (Amendment 230): amber, as what needs you is. */
-.ac-stalled {
-  font-family: var(--mono);
-  font-size: var(--fs-xs);
+/* Blocked (Amendments 230, 231): amber, as what needs you is, boxed so it stands out from the other statuses. */
+.ac-status.is-blocked {
   color: var(--need);
   border: 1px solid var(--need);
   border-radius: 4px;
   padding: 0 5px;
-  white-space: nowrap;
-  flex: none;
+}
+
+.ac-blocked {
+  border-left: 2px solid var(--need);
+  padding-left: 8px;
 }
