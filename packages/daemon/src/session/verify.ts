@@ -69,7 +69,7 @@ import type { PermissionRequest, PermissionRequestResult, SessionConfig, Session
 import { build } from '../index.js';
 import { MCP_TOOLS, callTool, toolsFor } from '../routes/helpers.js';
 /** Every agent's Actions tools (Amendment 225), after its own. */
-const ACTS = ['actions_list', 'action_add', 'action_update', 'action_next', 'action_close', 'action_blocked'];
+const ACTS = ['actions_list', 'action_add', 'action_update', 'action_next', 'action_close', 'action_blocked', 'action_delete', 'action_group_delete'];
 /** A tool list's names, the Actions tools every agent has left out: what is particular to this agent. */
 const own = (names: readonly string[]): string => names.filter((n) => !ACTS.includes(n.replace(/^mcp__conductor__/, ''))).join();
 import { openDb, row, type Db } from '../db/index.js';
@@ -3853,6 +3853,20 @@ async function main(): Promise<void> {
     await send('PATCH', `${acts}/items/${dns.id}`, { held: false });
     check('taken off hold, it is no longer blocked: assigned again, its reason and its alert gone', dnsNow()?.status === 'assigned' && dnsNow()?.blockedReason === undefined && blockedAlert() === undefined, JSON.stringify(dnsNow()));
     check('and its agent is told to pick it up', toldOf('agt_act2', /took #\d+ Point inbox at SES off hold/) === 1);
+
+    // An agent manages the Actions, deleting included (Amendment 233).
+    const closedNow = (await groups()).find((x) => x.id === g!.id)!.items.filter((i) => i.status === 'closed');
+    const before233 = (await groups()).find((x) => x.id === g!.id)!.items.length;
+    check('a wrong # deletes nothing', callTool('agt_act2', 'action_delete', { numbers: [closedNow[0]!.number, 99999] }).isError === true && (await groups()).find((x) => x.id === g!.id)!.items.length === before233);
+    const tidied = callTool('agt_act2', 'action_delete', { numbers: closedNow.map((i) => i.number) });
+    const left233 = (await groups()).find((x) => x.id === g!.id)!.items;
+    check('action_delete deletes the #s given, closed ones in one call, and says which', !tidied.isError && /^Deleted #\d+/.test(tidied.content[0]!.text) && left233.length === before233 - closedNow.length && !left233.some((i) => i.status === 'closed'), tidied.content[0]!.text);
+    callTool('agt_act2', 'action_add', { group: 'Scratch', name: 'one' });
+    callTool('agt_act2', 'action_add', { group: 'Scratch', name: 'two' });
+    const dropped = callTool('agt_act2', 'action_group_delete', { group: 'scratch' });
+    check('action_group_delete deletes a group by name, with its items', !dropped.isError && /Deleted the group Scratch, with its 2 items/.test(dropped.content[0]!.text) && !(await groups()).some((x) => x.name === 'Scratch'), dropped.content[0]!.text);
+    check('and a group not there is refused', callTool('agt_act2', 'action_group_delete', { group: 'nope' }).isError === true);
+    now = (await groups()).find((x) => x.id === g!.id)!;
 
     const numbered = now.items.map((i) => i.number);
     await send('DELETE', `${acts}/items/${now.items[0]!.id}`);

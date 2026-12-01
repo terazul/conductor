@@ -139,6 +139,8 @@ export const ACTION_TOOLS = [
   'mcp__conductor__action_next',
   'mcp__conductor__action_close',
   'mcp__conductor__action_blocked',
+  'mcp__conductor__action_delete',
+  'mcp__conductor__action_group_delete',
 ];
 
 export function helperTools(

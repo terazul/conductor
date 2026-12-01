@@ -42,7 +42,10 @@ export const ACTION_ADD = 'action_add';
 export const ACTION_UPDATE = 'action_update';
 /** Amendment 231: an Action its agent cannot finish without the user. */
 export const ACTION_BLOCKED = 'action_blocked';
-const ACTION_TOOLS = new Set([ACTIONS_LIST, ACTION_ADD, ACTION_UPDATE, ACTION_NEXT, ACTION_CLOSE, ACTION_BLOCKED]);
+/** Amendment 233: an agent manages its project's Actions, deleting included. */
+export const ACTION_DELETE = 'action_delete';
+export const ACTION_GROUP_DELETE = 'action_group_delete';
+const ACTION_TOOLS = new Set([ACTIONS_LIST, ACTION_ADD, ACTION_UPDATE, ACTION_NEXT, ACTION_CLOSE, ACTION_BLOCKED, ACTION_DELETE, ACTION_GROUP_DELETE]);
 
 export const MCP_TOOLS = [
   {
@@ -112,7 +115,8 @@ export const MCP_TOOLS = [
     name: ACTION_UPDATE,
     description:
       "Change one of this project's Actions by its #: its name, description or priority (only while it is new or assigned), " +
-      'or put it on hold and take it off. Closing is action_close, for your own; deleting and giving work to an agent are the user\'s.',
+      'or put it on hold and take it off. Closing is action_close, for your own; deleting is action_delete; giving work ' +
+      'to an agent is the user\'s.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -162,6 +166,29 @@ export const MCP_TOOLS = [
         reason: { type: 'string', description: 'Exactly what you need from the user to finish it, and what you have done so far.' },
       },
       required: ['number', 'reason'],
+    },
+  },
+  {
+    name: ACTION_DELETE,
+    description:
+      "Delete Actions of this project by their #s, at any status: tidy up closed ones, or remove ones that are no " +
+      'longer wanted, when the user asks or it is plainly right. Every # is checked first; a wrong one deletes nothing. ' +
+      'An agent working on one is told to stop.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        numbers: { type: 'array', items: { type: 'integer' }, minItems: 1, description: 'The #s to delete, like [3, 7, 12].' },
+      },
+      required: ['numbers'],
+    },
+  },
+  {
+    name: ACTION_GROUP_DELETE,
+    description: "Delete a group of this project's Actions, by its name, with every item in it. An agent working on one is told to stop.",
+    inputSchema: {
+      type: 'object',
+      properties: { group: { type: 'string', description: 'The group, by name.' } },
+      required: ['group'],
     },
   },
 ];
@@ -302,6 +329,14 @@ export function callTool(agentId: string, name: string, args: Record<string, unk
     if (name === ACTION_BLOCKED) {
       const { item, group } = supervisor().actionBlocked(agentId, args['number'], args['reason']);
       return text(`#${item.number} is on hold as blocked, in ${group}; the user sees your reason. Call action_next for your next one.`);
+    }
+    if (name === ACTION_DELETE) {
+      const { deleted } = supervisor().actionDelete(agentId, args['numbers']);
+      return text(`Deleted ${deleted.map((d) => `#${d.number} ${d.name}`).join(', ')}.`);
+    }
+    if (name === ACTION_GROUP_DELETE) {
+      const g = supervisor().actionGroupDelete(agentId, args['group']);
+      return text(`Deleted the group ${g.name}, with its ${g.items} item${g.items === 1 ? '' : 's'}.`);
     }
     if (name === ACTION_NEXT) {
       const next = supervisor().actionNext(agentId);

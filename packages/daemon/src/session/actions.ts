@@ -507,3 +507,32 @@ export function blockAction(db: Db, agentId: string, ref: unknown, reason: unkno
   db.prepare("UPDATE action_items SET status = 'hold', held_from = 'assigned', blocked_reason = ?, updated_at = ? WHERE id = ?").run(why, nowIso(), r.id);
   return { item: getActionItem(db, r.id)!, group: groupRow(db, r.group_id)!.name };
 }
+
+/**
+ * `action_delete` (Amendment 233): items of the agent's project, by their #s, deleted as you would on the
+ * screen. Every # is checked before any is deleted, so a wrong one deletes nothing. Returns what went and
+ * the agents that were working on one, to be told.
+ */
+export function agentDeleteActions(db: Db, agentId: string, refs: unknown): { deleted: { number: number; name: string }[]; working: string[] } {
+  const list = Array.isArray(refs) ? refs : refs === undefined || refs === null ? [] : [refs];
+  if (list.length === 0) throw new ActionError('numbers is the #s of the Actions to delete, like [3, 7]');
+  const rows = list.map((ref) => itemByNumber(db, agentId, ref));
+  const unique = [...new Map(rows.map((r) => [r.id, r])).values()];
+  const working: string[] = [];
+  for (const r of unique) {
+    const was = deleteActionItem(db, r.id);
+    if (was && was !== agentId && !working.includes(was)) working.push(was);
+  }
+  return { deleted: unique.map((r) => ({ number: r.number, name: r.name })).sort((a, b) => a.number - b.number), working };
+}
+
+/** `action_group_delete` (Amendment 233): a group of the agent's project, by name, with its items. */
+export function agentDeleteGroup(db: Db, agentId: string, rawName: unknown): { name: string; items: number; working: string[] } {
+  const projectId = projectOf(db, agentId);
+  const name = actionName(rawName, 'a group name');
+  const g = rows<GroupRow>(db.prepare('SELECT * FROM action_groups WHERE project_id = ?').all(projectId)).find((x) => byName.compare(x.name, name) === 0);
+  if (!g) throw new ActionError(`there is no group called ${name} in your project`, 404);
+  const items = itemRows(db, g.id).length;
+  const working = deleteActionGroup(db, g.id).filter((a) => a !== agentId);
+  return { name: g.name, items, working };
+}
