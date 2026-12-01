@@ -96,7 +96,7 @@ import { rerunNote, rerunStatusNote } from './rerun.js';
 import { recordRunEnd } from './metrics.js';
 import type { AgentBackend } from './backend.js';
 import { createBackend } from './backends/index.js';
-import { actionsText, agentAddAction, agentUpdateAction, blockAction, closeAction, getActionGroup, nextAction, projectActions, type NextAction } from './actions.js';
+import { actionsText, agentAddAction, agentDeleteActions, agentDeleteGroup, agentUpdateAction, blockAction, closeAction, getActionGroup, nextAction, projectActions, type NextAction } from './actions.js';
 import { decideRetry, modelWaitNote, onRetryDue, retryBook, retryNote, type ApiFailure } from './retry.js';
 import { onOutageResume, outages, type ResumeAnswer } from './outage.js';
 import {
@@ -1852,6 +1852,23 @@ export class Supervisor implements AgentControl {
     const blocked = blockAction(this.#db, agentId, ref, reason);
     this.#pushActions(agentId);
     return blocked;
+  }
+
+  /** `action_delete` (Amendment 233): items deleted by an agent; another working on one is told to stop. */
+  actionDelete(agentId: string, refs: unknown): ReturnType<typeof agentDeleteActions> {
+    const done = agentDeleteActions(this.#db, agentId, refs);
+    this.#pushActions(agentId);
+    const which = done.deleted.map((d) => `#${d.number}`).join(', ');
+    this.tellActions(done.working, `The Action you were working on (${which}) was deleted. Stop working on it; call action_next for what is left, if anything.`);
+    return done;
+  }
+
+  /** `action_group_delete` (Amendment 233): a group deleted by an agent, with its items. */
+  actionGroupDelete(agentId: string, group: unknown): ReturnType<typeof agentDeleteGroup> {
+    const done = agentDeleteGroup(this.#db, agentId, group);
+    this.#pushActions(agentId);
+    this.tellActions(done.working, `The Action group ${done.name} was deleted. Stop working on it; call action_next for what is left, if anything.`);
+    return done;
   }
 
   /** `action_update` (Amendment 225): an item changed by an agent; another agent working on one it held is told. */

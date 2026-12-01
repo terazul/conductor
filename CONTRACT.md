@@ -200,6 +200,15 @@ path; and precedence is `deny` > `defer` > `ask` > `allow`.
 because Amendment 148 was published first from another session. Their commit messages keep the
 old numbers.*
 
+### Amendment 233 — **Agents manage Actions, deleting included**
+
+Asked 1 Dec, after an agent said it could not delete 12 closed journeyinhand Actions: *"allow agents to manage
+ACTIONS, including deleting"*. Two more of every agent's Actions tools: `action_delete {numbers}`, items of its
+project by their #s at any status, every # checked before any goes (`agentDeleteActions`); and `action_group_delete
+{group}`, a group by name with its items (`agentDeleteGroup`). Another agent working on one is told to stop, as when
+you delete one. Claude allows both outright. Giving work to an agent is still only yours. Amendment 225's
+"deleting is the user's" is withdrawn.
+
 ### Amendment 232 — **An agent reads by its name everywhere**
 
 Asked 1 Dec: *"when I look at the agent tab and see the cards for the various agents, I can't tell which one is
