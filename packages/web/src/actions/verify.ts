@@ -144,6 +144,12 @@ const blockedCard = { ...stall, id: 'action_blocked:i5:t', kind: 'action_blocked
 check('Needs You: who is blocked on which, and it needs you', JSON.stringify(alertTitle(blockedCard, [devAgent])) === JSON.stringify({ head: 'developer', subject: 'is blocked on #5 Paste a reservation and needs you' }));
 check('its button takes it off hold, which tells the agent', alertActions(blockedCard, [devAgent]).map((a) => a.id).join() === 'action_unhold,open,dismiss' && /case 'action_unhold':[\s\S]{0,200}patchItem\(a\.projectId, a\.itemId, \{ held: false \}\)/.test(src('../attention/AlertCard.tsx')));
 
+console.log('\n11 · deleting several at once (Action #5)');
+const scr = src('./route.tsx');
+check('each item has a box to select it', /className="ac-pickbox"/.test(scr) && /onPick\(e\.target\.checked\)/.test(scr));
+check('select closed, select all, and delete selected (N), which asks first', /select closed/.test(scr) && /select all/.test(scr) && /label=\{`delete selected \(\$\{chosen\.length\}\)`\}/.test(scr) && /<DeleteButton[\s\S]{0,200}what=\{`\$\{chosen\.length\} item/.test(scr));
+check('in one call, which the daemon checks whole', /deleteItems\(project\.id, chosen\.map\(\(i\) => i\.id\)\)/.test(scr) && /\/items\/delete`, \{ method: 'POST', body: \{ itemIds \} \}/.test(src('./endpoints.ts')));
+
 console.log(
   failures === 0
     ? '\nAmendment 224 web verify: PASS — a group reads New, Active, Hold or Done from its items; an item is edited only while New or Assigned; groups by name, items in your order, dragged; given only to the project\'s own agents; the navigator lists them first, its sections alphabetical; 3 opens the screen, between Project and Agent.'
