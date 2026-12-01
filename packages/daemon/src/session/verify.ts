@@ -3758,6 +3758,9 @@ async function main(): Promise<void> {
     const first = callTool('agt_act', 'action_next', {});
     let now = (await groups()).find((x) => x.id === g!.id)!;
     check('action_next gives the first in order, made Active, and the group is Active', /Now active: #\d+ Write the changelog/.test(first.content[0]!.text) && /Every merged PR/.test(first.content[0]!.text) && now.items[0]!.status === 'active' && now.status === 'active', first.content[0]!.text);
+    // agt_act is `done` (a fixture that never ran): Active under an agent that ended its turn is stalled (Amendment 230).
+    const stalledAlert = () => alerts().list().find((a) => a.kind === 'action_stalled' && a.actionItemId === now.items[0]!.id);
+    check('an agent that ended its turn with an Action still Active is in Needs You, saying which', stalledAlert()?.actionNumber === now.items[0]!.number && stalledAlert()?.agentIds[0] === 'agt_act' && stalledAlert()?.projectId === pid, JSON.stringify(stalledAlert()));
     check('called again before closing, it gives the same one', /Still active: #\d+ Write the changelog/.test(callTool('agt_act', 'action_next', {}).content[0]!.text));
     const busyAdd = await add('Add a screenshot');
     check('an agent working on one of its Actions is not told of a new one: its next action_next finds it', toldOf('agt_act', /Add a screenshot/) === 0 && busyAdd.body.told === undefined);
@@ -3770,6 +3773,7 @@ async function main(): Promise<void> {
     now = (await groups()).find((x) => x.id === g!.id)!;
     check('action_close closes it, keeps the summary, and says what is left', !closed.isError && /3 left/.test(closed.content[0]!.text) && now.items[0]!.status === 'closed' && now.items[0]!.closeSummary === 'Wrote CHANGELOG.md.', closed.content[0]!.text);
     check('with none active, the group reads New again', now.status === 'new');
+    check('closing it cleared its stopped-mid-Action alert', stalledAlert() === undefined);
 
     // Hold: the item, then the group.
     await send('PATCH', `${acts}/items/${now.items[1]!.id}`, { held: true });
@@ -3777,6 +3781,7 @@ async function main(): Promise<void> {
     now = (await groups()).find((x) => x.id === g!.id)!;
     await send('PATCH', `${acts}/items/${now.items[2]!.id}`, { held: true });
     check('an active item put on Hold cannot be closed by its agent', callTool('agt_act', 'action_close', { number: now.items[2]!.number, summary: 'done' }).isError === true);
+    check('and its agent, which had stopped on it, is sent on to its next rather than left waiting', toldOf('agt_act', /on hold: leave it\. Call action_next for your next one/) >= 1);
     await send('PATCH', `${acts}/items/${now.items[2]!.id}`, { held: false });
     now = (await groups()).find((x) => x.id === g!.id)!;
     check('off Hold, an active one comes back Assigned, and a held one back to what it was', now.items[2]!.status === 'assigned' && now.items[1]!.status === 'hold');

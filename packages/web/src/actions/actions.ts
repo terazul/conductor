@@ -73,6 +73,11 @@ export function agentLabelMap(
   return new Map(agentTabs([...agents], projectId, jobOrder, [], []).map((t) => [t.id, t.label]));
 }
 
+/** An Active item whose agent ended its turn (Amendment 230): it stopped mid-way, and nothing will wake it. */
+export function stalledItem(item: Pick<ActionItem, 'status' | 'agentId'>, agents: readonly Pick<Agent, 'id' | 'status'>[]): boolean {
+  return item.status === 'active' && agents.find((a) => a.id === item.agentId)?.status === 'done';
+}
+
 /** An agent as the rows show it: its label, or that it was removed. Null for none. */
 export function agentName(labels: ReadonlyMap<string, string>, id: string | undefined): string | null {
   if (!id) return null;

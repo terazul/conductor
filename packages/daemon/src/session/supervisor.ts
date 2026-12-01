@@ -1859,14 +1859,22 @@ export class Supervisor implements AgentControl {
     const agent = getAgent(this.#db, agentId);
     const project = agent ? getProject(this.#db, agent.projectId) : undefined;
     if (project) hub().broadcast({ type: 'entities', projects: [project] });
+    // An item that left Active clears its "stopped mid-Action" alert (Amendment 230).
+    alertsChanged();
   }
 
-  /** Tell agents working now that their Action changed under them: held, taken back or deleted. */
-  tellActions(agentIds: readonly string[], text: string): void {
+  /**
+   * Tell agents working now that their Action changed under them: held, taken back or deleted.
+   * Returns those that were not working, so were not told: the caller decides whether to wake them.
+   */
+  tellActions(agentIds: readonly string[], text: string): string[] {
+    const missed: string[] = [];
     for (const id of agentIds) {
       const runner = this.#runners.get(id);
       if (runner?.isLive) runner.send(text, true);
+      else missed.push(id);
     }
+    return missed;
   }
 
   /**

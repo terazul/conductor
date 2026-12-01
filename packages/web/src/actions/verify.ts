@@ -11,8 +11,10 @@
 import { readFileSync } from 'node:fs';
 import type { ActionGroup, ActionItem, Agent } from '@conductor/shared';
 import { actionGroupStatus } from '@conductor/shared';
-import { addTarget, agentLabelMap, agentName, assignable, canEdit, dropOrder, groupsOf, holdMove, pickLabel, pickWith, pickedProjects, progress, togglePick, toldWords } from './actions.js';
+import { addTarget, agentLabelMap, agentName, stalledItem, assignable, canEdit, dropOrder, groupsOf, holdMove, pickLabel, pickWith, pickedProjects, progress, togglePick, toldWords } from './actions.js';
 import { navActionId, navId, navTree } from '../shell/navtree.js';
+import { alertTitle } from '../shell/describe.js';
+import { alertActions } from '../attention/alerts.js';
 import { CODEX_MODES } from '../spawn/autonomy.js';
 import { codexAutonomy } from '../spawn/engine.js';
 
@@ -118,6 +120,15 @@ check('else the only one shown, else none until you choose', addTarget(ps, [ps[1
 const screenSrc = src('./route.tsx');
 check('the screen has the picker, a project for the new group, and the groups under each project', /<ProjectPicker projects=\{projects\} pick=\{pick\} onPick=\{setPick\} \/>/.test(screenSrc) && /aria-label="project for the new group"/.test(screenSrc) && /className=\{`ac-proj \$\{projClass/.test(screenSrc));
 check('the add waits for a project, and saying why', /disabled=\{!to \|\| cmd\.busy \|\| !name\.trim\(\)\}/.test(screenSrc) && /Choose the project it goes to first/.test(screenSrc));
+
+console.log('\n9 · an agent that stopped mid-Action (Amendment 230)');
+check('Active under an agent that ended its turn is stalled; under one working, or not Active, it is not', stalledItem({ status: 'active', agentId: 'a1' }, [{ id: 'a1', status: 'done' }]) && !stalledItem({ status: 'active', agentId: 'a1' }, [{ id: 'a1', status: 'working' }]) && !stalledItem({ status: 'assigned', agentId: 'a1' }, [{ id: 'a1', status: 'done' }]));
+const stall = { id: 'action_stalled:i5:9', kind: 'action_stalled' as const, cause: 'stopped with an Action active', projectId: 'p', jobId: 'j', agentIds: ['a1'], since: 'x', actionNumber: 5, actionName: 'Paste a reservation', actionItemId: 'i5', detail: 'Needs an MX record.' };
+const devAgent = agent('a1', { status: 'done' });
+check('the card says who stopped on which, and that its group waits', JSON.stringify(alertTitle(stall, [devAgent])) === JSON.stringify({ head: 'developer', subject: 'stopped with #5 Paste a reservation still active, so its group waits' }));
+check('its buttons: carry on, hold it and go on, open the agent, dismiss', alertActions(stall, [devAgent]).map((a) => a.id).join() === 'action_carry_on,action_hold,open,dismiss');
+check('the agent\'s reason is on the card, as "it said"', /alert\.kind === 'action_stalled' && alert\.detail !== undefined && <Kv k="it said"/.test(src('../attention/AlertCard.tsx')));
+check('hold only holds: the daemon sends the agent on to its next', /case 'action_hold':[\s\S]{0,200}patchItem\(a\.projectId, a\.itemId, \{ held: true \}\), SENT\)/.test(src('../attention/AlertCard.tsx')));
 
 console.log(
   failures === 0

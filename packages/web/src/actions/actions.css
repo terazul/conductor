@@ -443,3 +443,15 @@
 .ac-phead:hover b {
   text-decoration: underline;
 }
+
+/* An Active item whose agent stopped (Amendment 230): amber, as what needs you is. */
+.ac-stalled {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  color: var(--need);
+  border: 1px solid var(--need);
+  border-radius: 4px;
+  padding: 0 5px;
+  white-space: nowrap;
+  flex: none;
+}

@@ -21,6 +21,7 @@
  *   merged       its agent's setting merged it and cleaned up: information (Amendment 144)
  *   folder_gone  a message to an agent was refused because its job's worktree is gone, and the
  *                agent did not fail, so `failed` doesn't say so (Amendment 199)
+ *   action_stalled an agent ended its turn `done` with one of its Actions still Active (Amendment 230)
  *
  * Failures, old budget pauses and dead servers are DERIVED from what is stored: the agent's
  * status, the status event that set it, and the dev server's row. A reload or a restart
@@ -173,6 +174,7 @@ export class Alerts {
       ...this.#budgetOver(),
       ...this.#blockedDeps(),
       ...this.#heldHandoffs(),
+      ...this.#stalledActions(),
       ...this.#serversDown(),
       ...this.#folderGone(),
       ...finishAlerts(this.#db),
@@ -726,6 +728,47 @@ export class Alerts {
       });
     }
     return out;
+  }
+
+  /**
+   * Agents that ended their turn `done` with one of their Actions still Active (Amendment 230). Nothing
+   * wakes such an agent, and its group waits behind the item, so it says nothing unless this does: the
+   * agent gave its reason in its last reply, which is the alert's detail. One alert per item. Derived
+   * from the item and the agent's status, so it clears itself when the item is closed, held, taken back
+   * or deleted, or the agent works again; its id carries the agent's last status event, so a dismissal
+   * lasts until it stops again. A failed agent has its own alert.
+   */
+  #stalledActions(): Alert[] {
+    let stalled: { id: string; number: number; name: string; project_id: string; agent_id: string; job_id: string }[];
+    try {
+      stalled = this.#db
+        .prepare(
+          `SELECT i.id, i.number, i.name, i.project_id, a.id AS agent_id, a.job_id FROM action_items i
+             JOIN agents a ON a.id = i.agent_id WHERE i.status = 'active' AND a.status = 'done' ORDER BY i.number`,
+        )
+        .all() as typeof stalled;
+    } catch {
+      return []; // A database from before Actions (400_actions.sql).
+    }
+    return stalled.map((s) => {
+      const last = row<{ seq: number; ts: string }>(
+        this.#db.prepare(`SELECT seq, ts FROM events WHERE agent_id = ? AND kind = 'status' ORDER BY seq DESC LIMIT 1`).get(s.agent_id),
+      );
+      const said = eventLog().lastText(s.agent_id)?.trim();
+      return {
+        id: `action_stalled:${s.id}:${last?.seq ?? 0}`,
+        kind: 'action_stalled' as const,
+        cause: 'stopped with an Action active',
+        projectId: s.project_id,
+        jobId: s.job_id,
+        agentIds: [s.agent_id],
+        since: last?.ts ?? '',
+        actionNumber: s.number,
+        actionName: s.name,
+        actionItemId: s.id,
+        ...(said ? { detail: said.length > 1200 ? `${said.slice(0, 1200)}…` : said } : {}),
+      };
+    });
   }
 
   /** Dev servers whose last word was an unexpected `down`, and that are still registered. */

@@ -31,6 +31,7 @@ import {
   addTarget,
   agentLabelMap,
   agentName,
+  stalledItem,
   assignable,
   canEdit,
   dropOrder,
@@ -199,6 +200,7 @@ function ItemRow({
   setDragging,
   focused,
   labels,
+  stalled,
 }: {
   project: Project;
   group: ActionGroup;
@@ -210,6 +212,8 @@ function ItemRow({
   focused?: boolean;
   /** The project's agents as the navigator names them (`agentLabelMap`). */
   labels: ReadonlyMap<string, string>;
+  /** Active, but its agent ended its turn (Amendment 230): it stopped mid-way, and Needs You says why. */
+  stalled?: boolean;
 }) {
   const cmd = useCommand();
   const [open, setOpen] = useState(focused === true);
@@ -252,6 +256,11 @@ function ItemRow({
           P{item.priority}
         </span>
         <span className={`ac-status is-${item.status}`}>{ITEM_STATUS[item.status]}</span>
+        {stalled && (
+          <span className="ac-stalled" title="Its agent ended its turn with this still Active. Needs You has its reason: tell it to carry on, or hold this and it goes on to its next.">
+            agent stopped
+          </span>
+        )}
         {who && <span className="ac-who" title="The agent it is given to">{who}</span>}
       </div>
       {open && !editing && (
@@ -409,7 +418,7 @@ function GroupPane({ project, group, agents, itemId }: { project: Project; group
           }}
         >
           {group.items.map((item) => (
-            <ItemRow key={item.id} project={project} group={group} item={item} agents={agents} dragging={dragging} setDragging={setDragging} focused={item.id === itemId} labels={labels} />
+            <ItemRow key={item.id} project={project} group={group} item={item} agents={agents} dragging={dragging} setDragging={setDragging} focused={item.id === itemId} labels={labels} stalled={stalledItem(item, allAgents)} />
           ))}
         </ol>
       )}

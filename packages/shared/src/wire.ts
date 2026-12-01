@@ -967,7 +967,14 @@ export type AlertKind =
    * A message to an agent that is not failed was refused because its job's worktree is gone
    * (Amendment 199): recreate it. Clears once the folder is back. A failed agent's is `failed`.
    */
-  | 'folder_gone';
+  | 'folder_gone'
+  /**
+   * An agent ended its turn with one of its Actions still Active (Amendment 230): it stopped mid-way
+   * and nothing will wake it, so its group waits behind that item. `actionNumber`, `actionName` and
+   * `actionItemId` say which; `detail` is the agent's last reply, its reason. Clears when the item
+   * moves or the agent works again.
+   */
+  | 'action_stalled';
 
 /**
  * Not a PendingRequest: a pending request is a tool call waiting for approve or deny,
@@ -1014,8 +1021,15 @@ export interface Alert {
    * `copilot` or `openrouter`.
    */
   provider?: string;
-  /** failed: what the SDK said, from the status event's `detail`. folder_gone (Amendment 199): the folder that is gone. */
+  /**
+   * failed: what the SDK said, from the status event's `detail`. folder_gone (Amendment 199): the folder
+   * that is gone. action_stalled (Amendment 230): the agent's last reply.
+   */
   detail?: string;
+  /** action_stalled (Amendment 230): the Action left Active, by its #, name and id. */
+  actionNumber?: number;
+  actionName?: string;
+  actionItemId?: string;
   /**
    * blocked_dep (Amendment 85): the agent being waited on. Not in `agentIds`, so it isn't
    * counted twice: its own failure already has an alert.

@@ -200,6 +200,25 @@ path; and precedence is `deny` > `defer` > `ask` > `allow`.
 because Amendment 148 was published first from another session. Their commit messages keep the
 old numbers.*
 
+### Amendment 230 — **An agent that stops mid-Action is in Needs You; Hold sends it on**
+
+Asked 1 Dec: *"how can I tell if an agent is stuck? on journeyinhand, the build assignments seem to be stalled"*,
+then *"I don't see any question or indication that it is waiting on me"* and *"the agents should not stay blocked,
+it should continue when I put something on hold"*. Two Codex agents had ended their turns `done` with an item
+still Active (one needing DNS and SES set up, one unable to run its tests in the sandbox), and nothing said so.
+
+A new derived alert, `action_stalled` (wire `AlertKind`; `Alert.actionNumber`, `actionName`, `actionItemId`, and
+`detail`, the agent's last reply): one per item Active under an agent `done`. It clears itself when the item
+leaves Active or the agent works again (`#pushActions` now refreshes alerts); its id carries the agent's last
+status event. The card, **Stopped mid-Action**, shows *it said* and offers **tell it to carry on with #N** (a
+message) and **hold #N and go on**. The Actions screen marks such an item **agent stopped** (`stalledItem`).
+
+Hold carries on: putting an item on hold sends its agent on to its next (`carryOn`, a `giveActions` message),
+waking one that had stopped, unless it is working on another Action or has nothing left outside a held group;
+an agent working on the held item is told to stop and go on, as before, and one that was not working
+(`tellActions` now returns those) is woken. Putting a group on hold does the same for its agent's work
+elsewhere.
+
 ### Amendment 229 — **A group's agent hears of new work**
 
 Asked 1 Dec: *"when I add new tasks to a group, it does not pick up the new tasks, see #6 in broa under
