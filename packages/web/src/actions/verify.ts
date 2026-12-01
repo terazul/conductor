@@ -150,6 +150,13 @@ check('each item has a box to select it', /className="ac-pickbox"/.test(scr) && 
 check('select closed, select all, and delete selected (N), which asks first', /select closed/.test(scr) && /select all/.test(scr) && /label=\{`delete selected \(\$\{chosen\.length\}\)`\}/.test(scr) && /<DeleteButton[\s\S]{0,200}what=\{`\$\{chosen\.length\} item/.test(scr));
 check('in one call, which the daemon checks whole', /deleteItems\(project\.id, chosen\.map\(\(i\) => i\.id\)\)/.test(scr) && /\/items\/delete`, \{ method: 'POST', body: \{ itemIds \} \}/.test(src('./endpoints.ts')));
 
+console.log('\n12 · renaming a group (Action #6)');
+const navSrc = src('../shell/Navigator.tsx');
+const fold = navSrc.slice(navSrc.indexOf('function ActionFold'), navSrc.indexOf('function ActionFold') + 3000);
+check('the navigator renames a group in place: ✎, or F2 on it, as a job or an agent', /<RenameButton name=\{group\.name\} onClick=\{\(\) => setRenaming\(true\)\} \/>/.test(fold) && /e\.key !== 'F2'/.test(fold) && /await patchGroup\(project\.id, group\.id, \{ name \}\)/.test(fold));
+check('an emptied name is refused there, not sent', /if \(!name\) throw new Error\('a group needs a name'\)/.test(fold));
+check('the Actions screen has a visible ✎ rename beside the group\'s name', /✎ rename/.test(src('./route.tsx')) && /onClick=\{\(\) => setRenaming\(group\.name\)\}/.test(src('./route.tsx')));
+
 console.log(
   failures === 0
     ? '\nAmendment 224 web verify: PASS — a group reads New, Active, Hold or Done from its items; an item is edited only while New or Assigned; groups by name, items in your order, dragged; given only to the project\'s own agents; the navigator lists them first, its sections alphabetical; 3 opens the screen, between Project and Agent.'

@@ -58,6 +58,7 @@ import { onDisk } from '../files/deleting.js';
 import { followRename, openNew } from '../files/useTabs.js';
 import { SCREEN, openActions, openAgent, openProject, recall } from './nav.js';
 import { GROUP_STATUS, ITEM_STATUS } from '../actions/actions.js';
+import { patchGroup } from '../actions/endpoints.js';
 import {
   NAV_TREE_KEY,
   currentProject,
@@ -361,8 +362,22 @@ function FoldRow({
 function ActionFold({ project, group, open }: { project: NavProject; group: NavActionGroup; open: ReadonlySet<string> }) {
   const id = navActionId(project.id, group.id);
   const shown = jobShown(open, id);
+  // Renamed in place, with ✎ or F2, as a job or an agent is (Action #6).
+  const [renaming, setRenaming] = useState(false);
   return (
     <div className="sh-nav-fold">
+      {renaming ? (
+        <NameForm
+          value={group.name}
+          what={group.name}
+          onSave={async (name) => {
+            if (!name) throw new Error('a group needs a name');
+            await patchGroup(project.id, group.id, { name });
+            setRenaming(false);
+          }}
+          onCancel={() => setRenaming(false)}
+        />
+      ) : (
       <div className="sh-nav-dirrow">
         <button
           type="button"
@@ -377,12 +392,19 @@ function ActionFold({ project, group, open }: { project: NavProject; group: NavA
           type="button"
           className="sh-nav-row sh-nav-fhead"
           onClick={() => openActions(project.id, group.id)}
+          onKeyDown={(e) => {
+            if (e.key !== 'F2') return;
+            e.preventDefault();
+            setRenaming(true);
+          }}
           title={`${group.name}: ${group.blocked ? 'Blocked, ' : ''}${GROUP_STATUS[group.status]}, ${group.progress}`}
         >
           <span className="sh-nav-label">{group.name}</span>
           <span className={`sh-nav-act is-${group.blocked ? 'blocked' : group.status}`}>{group.blocked ? 'Blocked' : GROUP_STATUS[group.status]}</span>
         </button>
+        <RenameButton name={group.name} onClick={() => setRenaming(true)} />
       </div>
+      )}
       {shown && (
         <div className="sh-nav-items">
           {group.items.length === 0 && <span className="sh-nav-none">no items yet</span>}

@@ -387,6 +387,11 @@ function GroupPane({ project, group, agents, itemId }: { project: Project; group
             }}
           />
         )}
+        {renaming === null && (
+          <button type="button" className="ac-btn" title="Rename the group" onClick={() => setRenaming(group.name)}>
+            ✎ rename
+          </button>
+        )}
         <span className={`ac-status is-${groupBlocked(group, allAgents) ? 'blocked' : group.status}`}>{groupBlocked(group, allAgents) ? 'Blocked' : GROUP_STATUS[group.status]}</span>
         <span className="ac-quiet">{progress(group)}</span>
         <span className="ac-grow" />
