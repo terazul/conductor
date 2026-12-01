@@ -5,6 +5,7 @@
  * Reserved slot: order 30, hotkey `3`.
  */
 
+import { useAgentLabel } from './label.js';
 import { readSetting, useSetting, writeSetting } from '../lib/settings.js';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Agent, Event } from '@conductor/shared';
@@ -182,22 +183,24 @@ function StopControls({
     onAsk(consequence);
     return () => onAsk(null);
   }, [consequence, onAsk]);
+  // Its name, as the navigator and its tab show it (Amendment 232).
+  const label = useAgentLabel(agent);
 
   if (armed) {
     const question = ended
-      ? `Remove ${agent.role} from Conductor? Its transcript goes; your files do not.`
-      : `Terminate ${agent.role}? It stops for good — nothing on disk is touched.`;
+      ? `Remove ${label} from Conductor? Its transcript goes; your files do not.`
+      : `Terminate ${label}? It stops for good — nothing on disk is touched.`;
     return (
       <>
         <span className="ag-confirm-q" title={question}>
           {ended ? (
             <>
-              Remove <b>{agent.role}</b> from Conductor? Its transcript goes; your files
+              Remove <b>{label}</b> from Conductor? Its transcript goes; your files
               do not.
             </>
           ) : (
             <>
-              Terminate <b>{agent.role}</b>? It stops for good — nothing on disk is touched.
+              Terminate <b>{label}</b>? It stops for good — nothing on disk is touched.
             </>
           )}
         </span>
@@ -693,6 +696,8 @@ export function AgentScreen() {
     setBehind(false);
   }, []);
 
+  // Its name, as the navigator and its tab show it (Amendment 232); before the return for no agent, as a hook.
+  const label = useAgentLabel(agent);
   if (!agent) {
     return (
       <div className="fl-screen">
@@ -813,7 +818,7 @@ export function AgentScreen() {
           >
             {project?.name ?? agent.projectId}
             <i>/</i>
-            <b>{agent.role}</b>
+            <b title={label !== agent.role ? `${label} · ${agent.role}` : undefined}>{label}</b>
           </button>
           <Dot status={shown} />
           <Tag tone={key}>
@@ -933,7 +938,7 @@ export function AgentScreen() {
           <Transcript
             turns={turns}
             agentId={agent.id}
-            role={agent.role}
+            role={label}
             streaming={streaming}
             links={links}
             startFolded={startFolded}

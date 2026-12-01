@@ -8,7 +8,7 @@
  */
 
 import type { ActionGroup, ActionGroupStatus, ActionItem, ActionStatus, Agent, Job, Project } from '@conductor/shared';
-import { agentTabs } from '../agent/tabs.js';
+import { agentLabelsOf } from '../agent/tabs.js';
 import { actionEditable } from '@conductor/shared';
 import { moveBefore } from '../fleet/order.js';
 
@@ -69,8 +69,7 @@ export function agentLabelMap(
   projectId: string,
   jobs: readonly Pick<Job, 'id' | 'createdAt'>[],
 ): Map<string, string> {
-  const jobOrder = [...jobs].sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt)).map((j) => j.id);
-  return new Map(agentTabs([...agents], projectId, jobOrder, [], []).map((t) => [t.id, t.label]));
+  return agentLabelsOf(agents, projectId, jobs);
 }
 
 /** An Active item whose agent ended its turn (Amendment 230): it stopped mid-way, and nothing will wake it. */

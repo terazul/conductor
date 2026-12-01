@@ -200,6 +200,16 @@ path; and precedence is `deny` > `defer` > `ask` > `allow`.
 because Amendment 148 was published first from another session. Their commit messages keep the
 old numbers.*
 
+### Amendment 232 — **An agent reads by its name everywhere**
+
+Asked 1 Dec: *"when I look at the agent tab and see the cards for the various agents, I can't tell which one is
+which since it does not list the name I gave it"*. The navigator and the Agent tabs named an agent by the name you
+gave it (Amendment 184), else its role numbered (`developer 2`); a Fleet card's agent rows, the Project screen's
+lanes, the Agent screen's header, transcript, inspector, reply box and remove/terminate question showed only its
+role. All of them now read `useAgentLabel` (agent/label.ts), over `agentLabelsOf` (agent/tabs.ts: `agentTabs` with
+the navigator's job order), which the Actions screen's labels (Amendment 224) now use too. The inspector lists the
+name above the role when they differ. Web only.
+
 ### Amendment 231 — **A blocked task says it is blocked**
 
 Asked 1 Dec: *"when a task is blocked, it should give an indication that it is blocked"*. A seventh Actions tool,

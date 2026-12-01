@@ -12,6 +12,7 @@
  */
 
 import type { Agent, Job } from '@conductor/shared';
+import { useAgentLabel } from './label.js';
 import { budgetOf, budgetWords, scopedRules, toolPolicy } from '../shell/autonomy.js';
 import { filesTouched, latestTodo } from '../shell/describe.js';
 import { DiffNums, fmtElapsed, fmtMoney, fmtTokens } from '../shell/ui.js';
@@ -39,6 +40,8 @@ export function Inspector({
   /** The transcript's file links, so a touched file opens in Files from here too. */
   links: FileLinks | null;
 }) {
+  // Its name, as the navigator and its tab show it (Amendment 232).
+  const label = useAgentLabel(agent);
   const budget = budgetOf(agent);
   // An engine that reports no dollars shows no spend, and its cap is in tokens (Amendment 80).
   const dollars = capabilitiesOf(agent, useProviders()).costUsd;
@@ -58,6 +61,12 @@ export function Inspector({
       <aside className="ag-insp" style={{ width: `${size}px` }}>
         <div className="ag-isec">
           <span className="ui-lab">Agent</span>
+          {label !== agent.role && (
+            <div className="pj-kv">
+              <span>name</span>
+              <span>{label}</span>
+            </div>
+          )}
           <div className="pj-kv">
             <span>role</span>
             <span>{agent.role}</span>
