@@ -228,7 +228,10 @@ An `action_next`, `action_close` or `action_blocked` call (`actionStep`, by the 
 is drawn as a block of its own colour (`ActionStepBlock`, `.ag-actstep`), as what you type has `--you`: **▶ Action**
 in sky (`--proj-sky`, a hue no status has) with "Now active: #5 …", **✓ Closed** in `--done` with the agent's
 summary, **⏸ Blocked** in `--need` with its reason. Folded steps keep them shown (`pinned`). So the line is there to
-show, the daemon's `toolSummary` sums those three up as their result's first line rather than "N lines".
+show, the daemon's `toolSummary` sums those three up as their result's first line rather than "N lines". Action #9 (*"I see a '>' on the stuff the agent picked up from the ACTIONS, but I can't click on it"*): the block's
+head is a button with a chevron, which opens the whole Action, found by its # (`actionStepNumber`) through the
+`ActionLookup` context the Agent screen provides from its agent's project: its group, status and priority, its
+description, and what was said when it was blocked or closed; one deleted since says so.
 
 ### Amendment 234 — **Not every alert is equal: status apart from what needs you**
 

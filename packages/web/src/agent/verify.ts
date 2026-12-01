@@ -45,7 +45,7 @@ import {
 } from './folds.js';
 import { lineCount, renderMarkdown, tableCells } from './markdown.js';
 import { FOLLOW_PX, scrollIntent } from './scroll.js';
-import { Transcript, actionStep, actionStepText, buildTranscript, helpersRemovedNote, replyKeys, startFoldedKeys } from './transcript.js';
+import { Transcript, actionStep, actionStepNumber, actionStepText, buildTranscript, helpersRemovedNote, replyKeys, startFoldedKeys } from './transcript.js';
 import { isMermaid, mermaidReason } from '../lib/mermaid.js';
 import { agentTabs } from './tabs.js';
 import { appendOutput, endLine, mergeRun, stripAnsi, type RunView } from '../lib/terminal.js';
@@ -1366,6 +1366,9 @@ console.log('\nActions steps in the transcript (Amendment 235)');
   const css = readFileSync(new URL('./agent.css', import.meta.url), 'utf8');
   check('action_next, action_close and action_blocked are Actions steps, on every engine', actionStep('mcp__conductor__action_next') === 'next' && actionStep('action_close') === 'close' && actionStep('mcp__conductor__action_blocked') === 'blocked' && actionStep('mcp__conductor__actions_list') === null && actionStep('Bash') === null);
   check('a step says its result, or what it was asked while it runs', actionStepText('next', { input: {}, summary: 'Now active: #5 Tidy up', ok: true }) === 'Now active: #5 Tidy up' && actionStepText('close', { input: { number: 5 }, summary: null, ok: null }) === 'closing #5…');
+  check('the # a step was about: the one closed or blocked, or the one action_next made active', actionStepNumber({ input: { number: 7 }, summary: null }) === 7 && actionStepNumber({ input: {}, summary: 'Now active: #12 Tidy (group G, priority 3).' }) === 12 && actionStepNumber({ input: {}, summary: 'Nothing left' }) === null);
+  check('its chevron opens the whole Action (Action #9): group, status, priority, description, and what was said', /const lookup = useContext\(ActionLookup\);/.test(t) && /\{canOpen \? <Chevron open=\{open\} \/> : <ChevronSpace \/>\}/.test(t) && /detail\.item\.description \|\| 'No description\.'/.test(t) && /it was deleted\./.test(t));
+  check('the Agent screen finds it by its # in the agent\'s project', /<ActionLookup\.Provider value=\{actionLookup\}>/.test(readFileSync(new URL('./agent.tsx', import.meta.url), 'utf8')));
   check('drawn as a block of its own colour, as what you typed is, and kept when the steps fold', /<ActionStepBlock key=\{b\.key\} block=\{b\} step=\{step\} \/>/.test(t) && /\(b\.kind === 'tool' && actionStep\(b\.tool\) !== null\)/.test(t) && /\.ag-actstep \{\s*--act: var\(--proj-sky\);/.test(css));
 }
 

@@ -26,8 +26,9 @@
  *     the history and must not vanish with the request.
  */
 
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react';
 import { HANDOFF_BY_USER_NOTE, HANDOFF_HELD_NOTE } from '@conductor/shared';
+import type { ActionItem } from '@conductor/shared';
 import type {
   BlockMode,
   DecisionSummary,
@@ -330,18 +331,83 @@ export function actionStepText(step: 'next' | 'close' | 'blocked', block: Pick<T
   return step === 'close' ? `closing #${String(n ?? '?')}…` : `blocked on #${String(n ?? '?')}…`;
 }
 
+/** The Action a step was about, as the Actions screen has it now: found by its # in the agent's project. */
+export interface ActionDetail {
+  item: ActionItem;
+  group: string;
+}
+
+/**
+ * How a transcript finds an Action by its # (Action #9): the Agent screen provides it, from its agent's
+ * project; without it (a test, a screen with no agent) a step still reads, it only has nothing to unfold.
+ */
+export const ActionLookup = createContext<((n: number) => ActionDetail | null) | null>(null);
+
+/** The # a step was about: the one it closed or blocked, or the one action_next made active. */
+export function actionStepNumber(block: Pick<ToolBlock, 'input' | 'summary'>): number | null {
+  const n = block.input && typeof block.input === 'object' ? (block.input as Record<string, unknown>)['number'] : undefined;
+  if (typeof n === 'number' && Number.isInteger(n)) return n;
+  const m = /#(\d+)/.exec(block.summary ?? '');
+  return m ? Number(m[1]) : null;
+}
+
 /**
  * An Action taken up, closed or blocked: a block of its own colour, as what you typed has (Amendment 235),
- * with what the agent said it did or needs. The tool's other details stay with the other steps' rows.
+ * with what the agent said it did or needs. Its chevron opens the whole Action (Action #9): its group,
+ * status and priority, its description, and what was said when it was closed or blocked.
  */
 function ActionStepBlock({ block, step }: { block: ToolBlock; step: 'next' | 'close' | 'blocked' }) {
+  const [open, setOpen] = useState(false);
+  const lookup = useContext(ActionLookup);
   const input = block.input && typeof block.input === 'object' ? (block.input as Record<string, unknown>) : {};
   const said = step === 'close' ? input['summary'] : step === 'blocked' ? input['reason'] : undefined;
+  const n = actionStepNumber(block);
+  const detail = lookup && n !== null ? lookup(n) : null;
+  const canOpen = lookup !== null && n !== null;
   return (
-    <div className={`ag-actstep is-${step}${block.ok === false ? ' is-bad' : ''}`}>
-      <span className="ag-actstep-lab">{step === 'next' ? '▶ Action' : step === 'close' ? '✓ Closed' : '⏸ Blocked'}</span>
-      <span className="ag-actstep-text">{actionStepText(step, block)}</span>
+    <div className={`ag-actstep is-${step}${block.ok === false ? ' is-bad' : ''}${open ? ' is-open' : ''}`}>
+      <button
+        type="button"
+        className="ag-actstep-head"
+        aria-expanded={canOpen ? open : undefined}
+        disabled={!canOpen}
+        onClick={() => setOpen((o) => !o)}
+        title={canOpen ? (open ? 'Fold the Action' : 'Show the whole Action') : undefined}
+      >
+        {canOpen ? <Chevron open={open} /> : <ChevronSpace />}
+        <span className="ag-actstep-lab">{step === 'next' ? 'Action' : step === 'close' ? '✓ Closed' : '⏸ Blocked'}</span>
+        <span className="ag-actstep-text">{actionStepText(step, block)}</span>
+      </button>
       {typeof said === 'string' && said.trim() && <div className="ag-actstep-said">{said.trim()}</div>}
+      {open && canOpen && (
+        <div className="ag-actstep-body">
+          {detail ? (
+            <>
+              <div className="ag-actstep-meta">
+                <b>
+                  #{detail.item.number} {detail.item.name}
+                </b>
+                <span>{detail.group}</span>
+                <span>{detail.item.status}</span>
+                <span>P{detail.item.priority}</span>
+              </div>
+              <div className="ag-actstep-desc">{detail.item.description || 'No description.'}</div>
+              {detail.item.blockedReason && (
+                <div className="ag-actstep-said">
+                  <b>blocked:</b> {detail.item.blockedReason}
+                </div>
+              )}
+              {detail.item.closeSummary && (
+                <div className="ag-actstep-said">
+                  <b>closed:</b> {detail.item.closeSummary}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="ag-actstep-desc">#{n} is no longer in this project's Actions: it was deleted.</div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

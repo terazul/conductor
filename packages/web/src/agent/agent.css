@@ -122,6 +122,48 @@
   --act: var(--need);
 }
 
+/* Its head is a button: its chevron opens the whole Action (Action #9). */
+.ag-actstep-head {
+  font: inherit;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  cursor: pointer;
+}
+
+.ag-actstep-head:disabled {
+  cursor: default;
+}
+
+.ag-actstep-body {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--act) 35%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ag-actstep-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  color: var(--ink2);
+}
+
+.ag-actstep-desc {
+  white-space: pre-wrap;
+  color: var(--ink);
+}
+
 .ag-actstep-lab {
   font-family: var(--mono);
   font-size: var(--fs-xs);
