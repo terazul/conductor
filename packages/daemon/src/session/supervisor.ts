@@ -96,7 +96,7 @@ import { rerunNote, rerunStatusNote } from './rerun.js';
 import { recordRunEnd } from './metrics.js';
 import type { AgentBackend } from './backend.js';
 import { createBackend } from './backends/index.js';
-import { actionsText, agentAddAction, agentUpdateAction, closeAction, nextAction, type NextAction } from './actions.js';
+import { actionsText, agentAddAction, agentUpdateAction, closeAction, getActionGroup, nextAction, projectActions, type NextAction } from './actions.js';
 import { decideRetry, modelWaitNote, onRetryDue, retryBook, retryNote, type ApiFailure } from './retry.js';
 import { onOutageResume, outages, type ResumeAnswer } from './outage.js';
 import {
@@ -1831,6 +1831,19 @@ export class Supervisor implements AgentControl {
   actionAdd(agentId: string, args: Record<string, unknown>): ReturnType<typeof agentAddAction> {
     const added = agentAddAction(this.#db, agentId, args);
     this.#pushActions(agentId);
+    // Added to another agent's group: that agent is told, unless it is working on one of its Actions now.
+    const owner = added.item.agentId;
+    const group = getActionGroup(this.#db, added.item.groupId);
+    if (owner && owner !== agentId && group && !group.held) {
+      const busy = projectActions(this.#db, group.projectId).some((g) => g.items.some((i) => i.agentId === owner && i.status === 'active'));
+      if (!busy) {
+        try {
+          this.giveActions(owner, `#${added.item.number} ${added.item.name} was added to the Action group "${group.name}", which is yours. Call action_next for it, do it, then action_close with its # and what you did.`);
+        } catch (err) {
+          console.warn(`[supervisor] ${owner}: could not be told of #${added.item.number}: ${thrown(err)}`);
+        }
+      }
+    }
     return added;
   }
 
