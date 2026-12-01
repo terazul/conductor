@@ -97,6 +97,51 @@
   color: var(--you);
 }
 
+/*
+ * An Action taken up, closed or blocked (Amendment 235): a block of its own colour, as what you typed has
+ * --you, so what the agent is working on reads at a glance. Sky for taking one up (a hue no status has),
+ * --done for closing, --need for blocked.
+ */
+.ag-actstep {
+  --act: var(--proj-sky);
+  margin: 6px 0;
+  padding: 6px 12px;
+  max-width: 80ch;
+  border-left: 3px solid var(--act);
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--act) 13%, transparent);
+  color: var(--ink);
+}
+
+.ag-actstep.is-close {
+  --act: var(--done);
+}
+
+.ag-actstep.is-blocked,
+.ag-actstep.is-bad {
+  --act: var(--need);
+}
+
+.ag-actstep-lab {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--act);
+  margin-right: 8px;
+}
+
+.ag-actstep-text {
+  font-weight: 600;
+}
+
+.ag-actstep-said {
+  margin-top: 4px;
+  color: var(--ink2);
+  white-space: pre-wrap;
+}
+
 /* Inline code sits in a well rather than taking a colour of its own — there is
  * no status being reported, so there is no status colour to borrow. */
 .ag-body code {
@@ -2596,3 +2641,4 @@ a.ag-files-p:focus-visible {
   opacity: 1;
   border-style: dashed;
 }
+

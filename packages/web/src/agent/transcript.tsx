@@ -301,9 +301,49 @@ export function replyStates(
   return { read, unread };
 }
 
-/** What folded activity keeps showing besides its latest step: an ask still open, and a need or a failure. */
+/**
+ * What folded activity keeps showing besides its latest step: an ask still open, a need or a failure, and
+ * an Action taken up, closed or blocked, which is what the agent is working on.
+ */
 function pinned(b: Block): boolean {
-  return (b.kind === 'ask' && b.answered === null) || (b.kind === 'note' && (b.tone === 'need' || b.tone === 'fail'));
+  return (
+    (b.kind === 'ask' && b.answered === null) ||
+    (b.kind === 'note' && (b.tone === 'need' || b.tone === 'fail')) ||
+    (b.kind === 'tool' && actionStep(b.tool) !== null)
+  );
+}
+
+/**
+ * Which Actions step a tool call is: taking up the next one, closing one, or saying it is blocked. Matched
+ * by its end, so Claude's and Codex's `mcp__conductor__action_next` and Copilot's `action_next` alike.
+ */
+export function actionStep(tool: string): 'next' | 'close' | 'blocked' | null {
+  const m = /(?:^|__)action_(next|close|blocked)$/.exec(tool);
+  return m ? (m[1] as 'next' | 'close' | 'blocked') : null;
+}
+
+/** What an Actions step's block says: its result when it has one, else what it was asked to do. */
+export function actionStepText(step: 'next' | 'close' | 'blocked', block: Pick<ToolBlock, 'input' | 'summary' | 'ok'>): string {
+  if (block.summary && block.ok !== null) return block.summary;
+  const n = block.input && typeof block.input === 'object' ? (block.input as Record<string, unknown>)['number'] : undefined;
+  if (step === 'next') return 'taking up the next Action…';
+  return step === 'close' ? `closing #${String(n ?? '?')}…` : `blocked on #${String(n ?? '?')}…`;
+}
+
+/**
+ * An Action taken up, closed or blocked: a block of its own colour, as what you typed has (Amendment 235),
+ * with what the agent said it did or needs. The tool's other details stay with the other steps' rows.
+ */
+function ActionStepBlock({ block, step }: { block: ToolBlock; step: 'next' | 'close' | 'blocked' }) {
+  const input = block.input && typeof block.input === 'object' ? (block.input as Record<string, unknown>) : {};
+  const said = step === 'close' ? input['summary'] : step === 'blocked' ? input['reason'] : undefined;
+  return (
+    <div className={`ag-actstep is-${step}${block.ok === false ? ' is-bad' : ''}`}>
+      <span className="ag-actstep-lab">{step === 'next' ? '▶ Action' : step === 'close' ? '✓ Closed' : '⏸ Blocked'}</span>
+      <span className="ag-actstep-text">{actionStepText(step, block)}</span>
+      {typeof said === 'string' && said.trim() && <div className="ag-actstep-said">{said.trim()}</div>}
+    </div>
+  );
 }
 
 function statusNote(
@@ -534,7 +574,10 @@ function Blocks({ blocks, links, copy = false }: { blocks: Block[]; links: FileL
             md
           );
         }
-        if (b.kind === 'tool') return <ToolCall key={b.key} block={b} links={links} />;
+        if (b.kind === 'tool') {
+          const step = actionStep(b.tool);
+          return step ? <ActionStepBlock key={b.key} block={b} step={step} /> : <ToolCall key={b.key} block={b} links={links} />;
+        }
         if (b.kind === 'ask') return <Ask key={b.key} block={b} />;
         return (
           <div key={b.key} className={`ag-note t-${b.tone}`}>

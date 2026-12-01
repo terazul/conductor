@@ -234,6 +234,8 @@ export function toolSummary(
 
   // One line? Show it. Many lines? Count them — a 900-line Read is noise.
   const lines = trimmed.split('\n');
+  // An Action taken up, closed or blocked says which, in its first line: what the transcript highlights.
+  if (/(?:^|__)action_(?:next|close|blocked)$/.test(tool)) return clip(lines[0]!.trim(), 160);
   if (lines.length === 1) return `${clip(lines[0]!.trim(), 100)}${secs}`;
   return `${lines.length} lines${secs}`;
 }
