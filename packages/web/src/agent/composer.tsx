@@ -18,6 +18,7 @@
  * blocked agents.
  */
 
+import { useAgentLabel } from './label.js';
 import { projClass, useProjectColor } from '../lib/projectColor.js';
 import { useDraft } from '../lib/drafts.js';
 import { store, useJobs, useProjects } from '../lib/store.js';
@@ -557,6 +558,8 @@ export function Composer({ agent }: { agent: Agent }) {
   };
 
   const closed = agent.status === 'done' || agent.status === 'failed';
+  // Its name, as the navigator and its tab show it (Amendment 232).
+  const label = useAgentLabel(agent);
   const codexReadOnly = codex && autonomy.mode === 'plan';
   const modes: ModeDef[] = codex
     ? CODEX_MODES.filter((m) => codexReadOnly ? m.id === 'plan' : m.id !== 'plan')
@@ -632,8 +635,8 @@ export function Composer({ agent }: { agent: Agent }) {
           rows={2}
           placeholder={
             closed
-                ? `${agent.role} has finished — a message will reopen the session`
-                : `Reply to ${agent.role} — it keeps working while you type…`
+                ? `${label} has finished — a message will reopen the session`
+                : `Reply to ${label} — it keeps working while you type…`
           }
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {

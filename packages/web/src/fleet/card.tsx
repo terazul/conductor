@@ -64,6 +64,7 @@ import {
   startedMs,
 } from '../shell/describe.js';
 import { useCommand } from '../agent/endpoints.js';
+import { useAgentLabel } from '../agent/label.js';
 import { budgetOf } from '../shell/autonomy.js';
 import {
   addProjectDir,
@@ -110,6 +111,8 @@ function AgentRow({
   const budget = budgetOf(agent);
   // The orchestrator of an orchestrated stack of two or more agents (Amendment 128), in the card's list of agents.
   const orchestrator = marksOrchestrator(agent, siblings);
+  // Its name, as the navigator and its tab show it (Amendment 232).
+  const label = useAgentLabel(agent);
 
   return (
     <>
@@ -120,12 +123,12 @@ function AgentRow({
           e.stopPropagation();
           openAgent(agent);
         }}
-        title={`${agent.role} — ${STATUS_WORD[shown]}${budget ? ` · ${budget.pct}% of its daily budget${budget.over ? ' — over' : ''}` : ''}`}
+        title={`${label}${label !== agent.role ? ` (${agent.role})` : ''} — ${STATUS_WORD[shown]}${budget ? ` · ${budget.pct}% of its daily budget${budget.over ? ' — over' : ''}` : ''}`}
       >
         <Dot status={shown} />
         {/* Who made its model (Amendment 208). */}
         <SourceMark agent={agent} />
-        <span className="fl-arow-nm">{agent.role}</span>
+        <span className="fl-arow-nm">{label}</span>
         {orchestrator && <OrchestratorMark short />}
         <ProviderBadge provider={agent.provider} />
         <span className="fl-arow-act">

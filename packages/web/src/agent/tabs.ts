@@ -89,3 +89,18 @@ export function agentTabs(
     };
   });
 }
+
+/**
+ * Every agent of a project as the navigator and these tabs name it, by id (Amendment 232): the name you
+ * gave it, else its role, numbered when the project has more than one (`developer 2`). With the navigator's
+ * job order, newest first, so a number here is the number there. The Fleet card's rows, the Project screen's
+ * lanes, the Agent screen's header and the Actions screen all read their names from this.
+ */
+export function agentLabelsOf(
+  agents: readonly (Pick<Agent, 'id' | 'projectId' | 'jobId' | 'role' | 'status'> & Partial<Pick<Agent, 'name'>>)[],
+  projectId: string,
+  jobs: readonly { id: string; createdAt: string }[],
+): Map<string, string> {
+  const jobOrder = [...jobs].sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt)).map((j) => j.id);
+  return new Map(agentTabs([...agents], projectId, jobOrder, [], []).map((t) => [t.id, t.label]));
+}

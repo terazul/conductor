@@ -33,6 +33,7 @@ import {
   fmtTokens,
 } from '../shell/ui.js';
 import { SourceMark } from '../shell/SourceMark.js';
+import { useAgentLabel } from '../agent/label.js';
 import { agentPairWords } from '../shell/spend.js';
 
 export function Lane({
@@ -71,6 +72,8 @@ export function Lane({
   const edge = key === 'live' ? ' s-live' : key === 'done' ? ' s-done' : '';
   // The orchestrator of an orchestrated stack of two or more agents wears its own mark and top edge (Amendment 128).
   const orchestrator = marksOrchestrator(agent, siblings);
+  // Its name, as the navigator and its tab show it (Amendment 232).
+  const label = useAgentLabel(agent);
 
   return (
     <div
@@ -89,7 +92,7 @@ export function Lane({
         <Dot status={shown} />
         {/* Who made its model (Amendment 208). */}
         <SourceMark agent={agent} />
-        <span className="pj-lane-nm">{agent.role}</span>
+        <span className="pj-lane-nm">{label}</span>
         {orchestrator && <OrchestratorMark short />}
         <Tag tone={key}>{STATUS_WORD[shown]}</Tag>
         <span className="pj-lane-mdl" title={agent.model}>{shortModel(agent.model)}</span>
