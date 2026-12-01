@@ -1168,7 +1168,7 @@ project's name is its status, the same as on its Fleet card: **N working**, **fi
 job in it has finished and you haven't seen it, both when both are true, or the quiet **done** or
 **no agents**. When something waits on you, its amber count says so (and the words **needs you**
 are left out beside it). Pointing at the name says it all in words. A
-project's name opens its Project screen, and its chevron opens it to four submenus, in alphabetical order:
+project's name **selects** it, and its chevron opens it to four submenus, in alphabetical order:
 
 - **Actions**: the project's Action groups, sorted by name (rename one with its **✎**, or **F2** on it), each with its status (**New**, **Active**, **Hold** or **Done**). Each group opens, with its chevron, to its items in order, each with its **#** and status; it starts open, and stays as you leave it. **all groups** at the top, or a group's name, opens the Actions screen (**`3`**) on it, and an item opens it with that item open.
 - **Agents**: jobs are sorted alphabetically by their displayed heading, and agents
@@ -1205,6 +1205,8 @@ project's name opens its Project screen, and its chevron opens it to four submen
   on Files itself.
 - **Needs you**: this project's waiting requests and alerts, one row each. The heading
   turns amber, with a count, when anything waits. A click opens that item in Needs you.
+
+**The left menu chooses the project every screen shows.** Click a project's name and every tab on the top bar shows that project: Fleet its card, Project its page, Actions its groups, Needs you only its requests and alerts, Files its folders, Preview its servers, Branches its branches, and Metrics, Notes and Repeating only its own. You stay on the tab you were on; on the Agent screen it opens that project's latest agent. **All projects**, at the top of the list, shows every project again (Project, Files and Branches then ask you to choose one). Opening a project or an agent from anywhere else selects it here too, and the choice is kept in this browser. The screens have no project pickers of their own. The top bar's "needs you" rail still counts every project, so nothing waiting elsewhere goes unseen.
 
 Every project, submenu, job group and fold of helpers opens and closes on its own, and
 what's open is remembered.

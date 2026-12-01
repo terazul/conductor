@@ -1271,3 +1271,20 @@
   margin: 0 0 3px;
   padding-right: 8px;
 }
+
+/* The column's project (Amendment 236): its name, as the navigator chose it, where a picker was. */
+.c5-projname {
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 0;
+}
+
+/* Under all projects, Files asks for one (Amendment 236). */
+.c5-allprojects {
+  margin: 24px;
+  color: var(--ink3);
+}

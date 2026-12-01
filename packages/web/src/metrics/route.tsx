@@ -21,6 +21,7 @@
  * All projects again.
  */
 
+import { liveScope, useScope } from '../shell/scope.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PROVIDER_BUDGETS_KEY, parseProviderBudgets, type MetricsRange, type MetricsResponse } from '@conductor/shared';
 import type { ScreenDef } from '../lib/screens.js';
@@ -120,7 +121,8 @@ function useMetrics(range: MetricsRange, projectId: string | null) {
 function Metrics() {
   const range = asRange(useSetting(RANGE_KEY));
   const projects = useProjects();
-  const projectId = asProject(useSetting(PROJECT_KEY), projects);
+  // The navigator's choice (Amendment 236), where this screen had a picker of its own: one project's counts, or all.
+  const projectId = asProject(liveScope(useScope(), projects), projects);
   const { resp, error, loading, load } = useMetrics(range, projectId);
   const spendRows = projectSpendRows(projects, useProjectSpend(), projectId);
   const providerRows = providerSpendRows(useProviderSpend(), parseProviderBudgets(useSetting(PROVIDER_BUDGETS_KEY)));
@@ -147,19 +149,9 @@ function Metrics() {
             </button>
           ))}
         </div>
-        <select
-          className="mt-project"
-          aria-label="project"
-          title="Whose runs to count"
-          value={projectId ?? ''}
-          onChange={(e) => writeSetting(PROJECT_KEY, e.target.value || null)}
-        >
-          {projectChoices(projects).map((p) => (
-            <option key={p.id ?? ''} value={p.id ?? ''}>
-              {p.label}
-            </option>
-          ))}
-        </select>
+        <span className="mt-quiet" title="Whose runs are counted: choose in the left menu">
+          {projects.find((p) => p.id === projectId)?.name ?? 'all projects'}
+        </span>
         {shown && <span className="mt-quiet">{rangeLine(shown)}</span>}
         {loading && <span className="mt-quiet">reading…</span>}
         <div className="mt-actions">

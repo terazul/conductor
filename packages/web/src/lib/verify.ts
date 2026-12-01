@@ -3697,7 +3697,7 @@ await (async () => {
     .filter((k): k is string => k !== undefined);
   check(`…r taken by no other screen (${keys.join(' ')})`, keys.filter((k) => k === 'r').length === 1 && new Set(keys).size === keys.length);
   check('…grouped as repeatingGroups says, each group under its project\'s colour bar, opening it, each row the Project screen\'s',
-    /const groups = repeatingGroups\(projects, recurring\);/.test(route) && /className=\{`rp-group \$\{projClass\(colors\.get\(project\.id\)\)\}`\}/.test(route) && /onClick=\{\(\) => openProject\(project\.id\)\}/.test(route) && /<RepeatingRow key=\{r\.id\} r=\{r\} agents=\{agents\} \/>/.test(route) && /\{repeatingSummary\(groups\)\}/.test(route));
+    /const groups = repeatingGroups\(projects\.filter\(\(p\) => inScope\(p\.id, scope\)\), recurring\);/.test(route) && /className=\{`rp-group \$\{projClass\(colors\.get\(project\.id\)\)\}`\}/.test(route) && /onClick=\{\(\) => openProject\(project\.id\)\}/.test(route) && /<RepeatingRow key=\{r\.id\} r=\{r\} agents=\{agents\} \/>/.test(route) && /\{repeatingSummary\(groups\)\}/.test(route));
   check('+ new: a message to an agent or a job like one you ran, and a link to set up a new launch in Spawn',
     /label: 'a message to an agent'/.test(route) && /label: 'a job like one you ran'/.test(route) && /\{adding === 'message' \? <NewMessage \/> : <NewJob \/>\}/.test(route) && /onClick=\{\(\) => openSpawn\(\)\}[^>]*>\s*set up a new launch in Spawn/.test(route));
   check('…the message: its project\'s agents only, the save refused until each is picked and written',

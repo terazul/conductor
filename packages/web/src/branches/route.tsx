@@ -26,6 +26,7 @@
  * repo has no default branch or chosen target, and no jobs.
  */
 
+import { useScope } from '../shell/scope.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BranchAction, BranchActionResult, BranchInfo, BranchMergePreview, BranchRepoChoice, BranchesResponse } from '@conductor/shared';
 import { branchTargetKey } from '@conductor/shared';
@@ -86,10 +87,11 @@ type Confirming = 'merge' | 'merge_all' | 'push' | 'pull' | 'rebase' | 'checkout
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
-/** The project the screen shows: the route's, else the remembered one. */
+/** The project the screen shows: the route's, else the navigator's (Amendment 236); none under all projects. */
 function useProjectId(): string | null {
   const routed = useNavParams(SCREEN.branches)['projectId'];
-  return routed ?? recall().projectId ?? null;
+  const scope = useScope();
+  return routed ?? scope ?? null;
 }
 
 /** The branches of one project's repo, re-read whenever something says they may have changed. */
@@ -910,23 +912,12 @@ function NoProject({ projectId, projects }: { projectId: string | null; projects
       </div>
       <div className="br-body">
         <div className="br-pick">
-          {projectId ? <p>That project isn't here any more.</p> : <p>No project chosen yet.</p>}
+          {projectId ? <p>That project isn't here any more.</p> : <p>All projects are selected.</p>}
           {projects.length === 0 ? (
             <p className="br-quiet">There are no projects. Add one on Fleet (1), and its branches show here.</p>
           ) : (
-            <>
-              <p className="br-quiet">Choose one to see its branches:</p>
-              <ul>
-                {projects.map((p) => (
-                  <li key={p.id}>
-                    <button type="button" className="br-btn" onClick={() => openBranches(p.id)}>
-                      {p.name}
-                    </button>
-                    <span className="br-quiet">{p.path}</span>
-                  </li>
-                ))}
-              </ul>
-            </>
+            // The navigator chooses the project (Amendment 236), so no list of them here.
+            <p className="br-quiet">Choose a project in the left menu to see its branches.</p>
           )}
         </div>
       </div>

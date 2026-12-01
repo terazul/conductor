@@ -16,6 +16,7 @@
  * launch is set up in Spawn, which has its own repeat…; the link goes there.
  */
 
+import { inScope, liveScope, useScope } from '../shell/scope.js';
 import { useMemo, useState } from 'react';
 import type { Agent, Job } from '@conductor/shared';
 import { RECURRING_NAME_MAX, everyProblem, recurringNameProblem } from '@conductor/shared';
@@ -192,7 +193,9 @@ function Repeating() {
   const agents = useAgents();
   const [adding, setAdding] = useState<Kind | null>(null);
   const colors = useMemo(() => projectColors(projects), [projects]);
-  const groups = repeatingGroups(projects, recurring);
+  // The navigator's choice (Amendment 236): one project's schedules, or every project's.
+  const scope = liveScope(useScope(), projects);
+  const groups = repeatingGroups(projects.filter((p) => inScope(p.id, scope)), recurring);
 
   return (
     <div className="rp">

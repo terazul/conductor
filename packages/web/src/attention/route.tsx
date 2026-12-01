@@ -43,6 +43,7 @@ import {
   type QuestionDraft,
 } from './interaction.js';
 import { AlertCard } from './AlertCard.jsx';
+import { inScope, liveScope, useScope } from '../shell/scope.js';
 import { dismissAlert } from './alerts.js';
 import { Chevron } from '../shell/ui.js';
 import { PermissionCard } from './PermissionCard.jsx';
@@ -104,12 +105,17 @@ function UpdatesSection({ updates, card }: { updates: Alert[]; card: (a: Alert) 
 }
 
 function Attention() {
-  const pending = usePending();
+  const projects = useProjects();
+  // The navigator's project only, or every one under All projects (Amendment 236). An alert about no project
+  // (a lost connection, the fleet's budget) is everyone's, so it shows under any.
+  const scope = liveScope(useScope(), projects);
+  const allPending = usePending();
+  const pending = useMemo(() => allPending.filter((r) => inScope(r.projectId, scope)), [allPending, scope]);
   const now = useNow(pending.length > 0);
   const decisions = useDecisions(pending);
-  const alerts = useAlerts();
+  const allAlerts = useAlerts();
+  const alerts = useMemo(() => allAlerts.filter((a) => a.projectId === null || inScope(a.projectId, scope)), [allAlerts, scope]);
   const agents = useAgents();
-  const projects = useProjects();
 
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [focusedAlertId, setFocusedAlertId] = useState<string | null>(null);

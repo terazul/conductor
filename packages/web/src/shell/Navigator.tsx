@@ -56,7 +56,8 @@ import { NewFileForm } from '../files/NewFileForm.js';
 import { DeleteConfirm } from '../files/DeleteConfirm.js';
 import { onDisk } from '../files/deleting.js';
 import { followRename, openNew } from '../files/useTabs.js';
-import { SCREEN, openActions, openAgent, openProject, recall } from './nav.js';
+import { SCREEN, openActions, openAgent, openProject, recall, selectProject } from './nav.js';
+import { liveScope, useScope } from './scope.js';
 import { GROUP_STATUS, ITEM_STATUS } from '../actions/actions.js';
 import { patchGroup } from '../actions/endpoints.js';
 import {
@@ -839,10 +840,13 @@ function ProjectNode({
   drag,
   last,
   color,
+  onSelect,
 }: {
   project: NavProject;
   open: ReadonlySet<string>;
   selected: boolean;
+  /** Choosing it: every screen shows it (Amendment 236), the one you are on included. */
+  onSelect: () => void;
   /** The agent the Agent screen has up, if it is up. */
   agentId: string | undefined;
   drag: NavDrag;
@@ -922,7 +926,7 @@ function ProjectNode({
           <button
             type="button"
             className="sh-nav-pname"
-            onClick={() => openProject(project.id)}
+            onClick={onSelect}
             onKeyDown={(e) => {
               if (e.key !== 'F2') return;
               e.preventDefault();
@@ -1053,7 +1057,8 @@ export function Navigator() {
     },
     end,
   };
-  const selected = currentProject(route, agents, recall().projectId);
+  // The project every screen shows, or all of them (Amendment 236): the navigator chooses it.
+  const selected = liveScope(useScope(), projects);
   const agentId = route.id === SCREEN.agent ? route.params['agentId'] : undefined;
 
   // Arriving on a helper inside a closed fold opens it (Amendment 169). Only on arriving: the
@@ -1095,12 +1100,24 @@ export function Navigator() {
           }}
         >
           {tree.length === 0 && <span className="sh-nav-none">no projects yet — add one on Fleet</span>}
+          {tree.length > 0 && (
+            <button
+              type="button"
+              className={`sh-nav-prow sh-nav-all${selected === null ? ' is-sel' : ''}`}
+              aria-pressed={selected === null}
+              onClick={() => selectProject(null, route, agents)}
+              title="Show every project on every screen"
+            >
+              <span className="sh-nav-pname">All projects</span>
+            </button>
+          )}
           {tree.map((p, i) => (
             <ProjectNode
               key={p.id}
               project={p}
               open={open}
               selected={p.id === selected}
+              onSelect={() => selectProject(p.id, route, agents)}
               agentId={agentId}
               drag={drag}
               last={i === tree.length - 1}

@@ -319,7 +319,7 @@ console.log('\n7 · the screen is registered, reachable on 8, and in both themes
   const def = route.slice(route.indexOf('export const screen'));
   check("it is a tab on m (8 until Amendment 225), after Branches and before Settings", /id: 'metrics'/.test(def) && /hotkey: 'm'/.test(def) && /order: 80/.test(def) && !/tab: false/.test(def), def);
   check('its range is remembered as a setting, not in the browser', route.includes('RANGE_KEY') && RANGE_KEY === 'conductor.metricsRange' && !/localStorage/.test(route));
-  check('its project is a setting too, read through asProject, and the picker writes it', route.includes('PROJECT_KEY') && /asProject\(useSetting\(PROJECT_KEY\), projects\)/.test(route) && /writeSetting\(PROJECT_KEY, e\.target\.value \|\| null\)/.test(route) && /projectChoices\(projects\)/.test(route) && /aria-label="project"/.test(route));
+  check('its project is the navigator\'s choice (Amendment 236), read through asProject, with no picker of its own', /asProject\(liveScope\(useScope\(\), projects\), projects\)/.test(route) && !/aria-label="project"/.test(route));
   check('an answer for another project is never shown as this one', /\(resp\.project\?\.id \?\? null\) === projectId/.test(route) && /\[range, projectId\]/.test(route));
   check('the note shows above the tiles when a project is picked', /projectNote\(resp\)/.test(route));
   check('it draws the five tiles, a table of models, a table of days and the before section', /tiles\(resp\.total, resp\.models\)/.test(route) && /modelCell\(c\.id, m\)/.test(route) && /MODEL_COLUMNS/.test(route) && /DAY_COLUMNS/.test(route) && /resp\.before/.test(route) && /aria-label="by model"/.test(route));
