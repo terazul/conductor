@@ -987,6 +987,18 @@ export type AlertKind =
   | 'action_blocked';
 
 /**
+ * Alerts that are status, not a call for you (Amendment 234): a job merged by its when-done steps (even one
+ * that stopped at a later step, like push), a job finished and offered to merge, and the budget warnings,
+ * which only warn. They don't count in the amber "needs you" numbers, don't raise a desktop notice, and are
+ * listed apart, under Updates, in Needs You. Everything else, failures and blocks above all, needs you.
+ */
+export const STATUS_ALERT_KINDS: readonly AlertKind[] = ['merged', 'finished', 'budget_over', 'daily_budget', 'monthly_budget'];
+
+export function alertIsStatus(alert: Pick<Alert, 'kind'>): boolean {
+  return STATUS_ALERT_KINDS.includes(alert.kind);
+}
+
+/**
  * Not a PendingRequest: a pending request is a tool call waiting for approve or deny,
  * with a requestId, a toolName and a blockMode, and an outage has none of those.
  *

@@ -200,6 +200,17 @@ path; and precedence is `deny` > `defer` > `ask` > `allow`.
 because Amendment 148 was published first from another session. Their commit messages keep the
 old numbers.*
 
+### Amendment 234 — **Not every alert is equal: status apart from what needs you**
+
+Action #7, *"Simplify messages"*: *"I keep getting alerts that some stuff has finished. Not all alerts are equal. Some
+are just status, such as conductor/job_… was merged into main, then stopped at push when done."* `alertIsStatus`
+(shared/wire.ts, `STATUS_ALERT_KINDS`): `merged`, `finished`, `budget_over`, `daily_budget` and `monthly_budget`
+are status; every other kind needs you. The web reads `useNeedsAlerts` for the amber counts (navigator, Agent tabs,
+an agent's Needs you panel), the top bar's rail and the desktop notices and chime, so status lights and rings
+nothing; the rail says "N updates" quietly when nothing needs you. Needs You lists status last, under **Updates**,
+folded to a line, with **dismiss all**; its queue panel lists only what needs you. The daemon is unchanged: status
+alerts are raised and dismissed as before.
+
 ### Amendment 233 — **Agents manage Actions, deleting included**
 
 Asked 1 Dec, after an agent said it could not delete 12 closed journeyinhand Actions: *"allow agents to manage

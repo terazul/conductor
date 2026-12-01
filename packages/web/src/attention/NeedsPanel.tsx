@@ -17,7 +17,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { Agent, Decision } from '@conductor/shared';
-import { useAgents, useAlerts, usePending, useProjects } from '../lib/store.js';
+import { useAgents, useNeedsAlerts, usePending, useProjects } from '../lib/store.js';
 import { AGENT_NEEDS, usePanel } from '../shell/panels.js';
 import { Splitter } from '../shell/Splitter.js';
 import { waitingMs } from './aging.js';
@@ -33,7 +33,7 @@ export { needsFor } from './needs.js';
 
 export function NeedsPanel({ agent, onClose }: { agent: Agent; onClose: () => void }) {
   const allPending = usePending();
-  const allAlerts = useAlerts();
+  const allAlerts = useNeedsAlerts();
   const agents = useAgents();
   const projects = useProjects();
   const { requests, alerts } = useMemo(

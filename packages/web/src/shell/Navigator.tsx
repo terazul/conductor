@@ -47,7 +47,7 @@ import { editProject } from '../fleet/endpoints.js';
 import { errorText } from '../lib/errors.js';
 import { currentRoute, navigate, onNavigate, type NavParams } from '../lib/nav.js';
 import { readSetting, useSetting, writeSetting } from '../lib/settings.js';
-import { useAgents, useAlerts, useJobs, usePending, useProjectSpend, useProjects, useRecurring } from '../lib/store.js';
+import { useAgents, useJobs, useNeedsAlerts, usePending, useProjects, useProjectSpend, useRecurring } from '../lib/store.js';
 import { useUnseenJobs } from '../lib/seen.js';
 import { useToRead } from '../lib/replies.js';
 import { ORDER_KEY, SORT_KEY } from '../fleet/order.js';
@@ -1005,7 +1005,8 @@ export function Navigator() {
   const projects = useProjects();
   const agents = useAgents();
   const pending = usePending();
-  const alerts = useAlerts();
+  // Status alerts (Amendment 234) count nowhere here: only what needs you lights the tree.
+  const alerts = useNeedsAlerts();
   const jobs = useJobs();
   const unseen = useUnseenJobs();
   const finished = useMemo(() => new Set(unseen.map((j) => j.id)), [unseen]);

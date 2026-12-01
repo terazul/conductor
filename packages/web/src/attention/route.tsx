@@ -18,7 +18,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Decision, PendingRequest } from '@conductor/shared';
+import type { Alert, Decision, PendingRequest } from '@conductor/shared';
+import { alertIsStatus } from '@conductor/shared';
 import type { NavParams } from '../lib/nav.js';
 import type { ScreenDef } from '../lib/screens.js';
 import { currentRoute, onNavigate } from '../lib/nav.js';
@@ -42,6 +43,8 @@ import {
   type QuestionDraft,
 } from './interaction.js';
 import { AlertCard } from './AlertCard.jsx';
+import { dismissAlert } from './alerts.js';
+import { Chevron } from '../shell/ui.js';
 import { PermissionCard } from './PermissionCard.jsx';
 import { QuestionCard, type QuestionCursor } from './QuestionCard.jsx';
 import { QueuePanel } from './QueuePanel.jsx';
@@ -68,6 +71,36 @@ function isTextField(el: EventTarget | null): boolean {
   const node = el as HTMLElement | null;
   if (!node) return false;
   return /^(INPUT|TEXTAREA|SELECT)$/.test(node.tagName) || node.isContentEditable;
+}
+
+/**
+ * Status alerts, after what needs you (Amendment 234): a merge, a finish offered, a budget warning. Folded to a
+ * line until opened, with "dismiss all" to clear them in one go.
+ */
+function UpdatesSection({ updates, card }: { updates: Alert[]; card: (a: Alert) => React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  return (
+    <section className="atn-updates">
+      <div className="atn-updates-head">
+        <button type="button" className="atn-updates-tog" aria-expanded={open} onClick={() => setOpen(!open)} title="Status: merges, finishes and budget warnings. Nothing here needs you.">
+          <Chevron open={open} /> {updates.length} {updates.length === 1 ? 'update' : 'updates'} <em>status, nothing to do</em>
+        </button>
+        <button
+          type="button"
+          className="atn-updates-clear"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            void Promise.allSettled(updates.map((a) => dismissAlert(a.id))).finally(() => setBusy(false));
+          }}
+        >
+          dismiss all
+        </button>
+      </div>
+      {open && updates.map(card)}
+    </section>
+  );
 }
 
 function Attention() {
@@ -290,13 +323,20 @@ function Attention() {
 
   // ── render ────────────────────────────────────────────────────────────────
 
-  const alertCards = alerts.map((a) => (
-    <AlertCard key={a.id} alert={a} agents={agents} projects={projects} focused={a.id === focusedAlertId} />
-  ));
+  // What needs you first; status (merges, budget warnings) after, under Updates, which counts for nothing (Amendment 234).
+  const needs = alerts.filter((a) => !alertIsStatus(a));
+  const updates = alerts.filter(alertIsStatus);
+  const card = (a: Alert) => <AlertCard key={a.id} alert={a} agents={agents} projects={projects} focused={a.id === focusedAlertId} />;
+  const alertCards = (
+    <>
+      {needs.map(card)}
+      {updates.length > 0 && <UpdatesSection updates={updates} card={card} />}
+    </>
+  );
   const panel = (focusedRequest: string | null) => (
     <QueuePanel
       pending={pending}
-      alerts={alerts}
+      alerts={needs}
       agents={agents}
       projects={projects}
       now={now}
@@ -318,10 +358,11 @@ function Attention() {
             <span className="ui-crumb">
               needs you<i>/</i>
               <b>
-                {alerts.length} {alerts.length === 1 ? 'alert' : 'alerts'}
+                {needs.length > 0 ? `${needs.length} ${needs.length === 1 ? 'alert' : 'alerts'}` : 'nothing'}
+                {updates.length > 0 ? ` · ${updates.length} ${updates.length === 1 ? 'update' : 'updates'}` : ''}
               </b>
             </span>
-            <i className="atn-dot" />
+            {needs.length > 0 && <i className="atn-dot" />}
           </div>
           <div className="atn-body">
             <div className="atn-stack">{alertCards}</div>

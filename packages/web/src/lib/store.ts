@@ -15,6 +15,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react';
 import {
+  alertIsStatus,
   diffstat,
   rollupStatus,
   sparkline,
@@ -509,6 +510,16 @@ export function useRecurring(): RecurringJob[] {
 
 export function useAlerts(): Alert[] {
   return useSelect('alerts', (s) => s.alerts);
+}
+
+/** The alerts that need you (Amendment 234): every one but status, which counts nowhere and notifies no one. */
+export function useNeedsAlerts(): Alert[] {
+  return useSelect('alerts:needs', (s) => s.alerts.filter((a) => !alertIsStatus(a)));
+}
+
+/** The alerts that are status (Amendment 234): merged, finished, budget warnings. Needs You lists them under Updates. */
+export function useStatusAlerts(): Alert[] {
+  return useSelect('alerts:status', (s) => s.alerts.filter(alertIsStatus));
 }
 
 export function useServers(jobId?: string): DevServer[] {

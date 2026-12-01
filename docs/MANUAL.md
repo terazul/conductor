@@ -931,6 +931,8 @@ options is what you want (`o` picks it). `⎋` on a question clears your choices
 
 ### Alerts
 
+Not every alert needs you. A job merged by its **when done:** steps (even one that stopped at a later step, like push), a job finished and offered to merge, and the budget warnings are **status**: they don't light the amber counts, don't raise a desktop notice, and the top bar only says **N updates** when nothing else waits. Needs you lists them last, under **Updates**, folded to one line; open it to read them, or **dismiss all**.
+
 Needs you also shows things that stopped without asking you anything. They're listed
 below the requests, one card each, and each card's first button is the one that fixes it:
 

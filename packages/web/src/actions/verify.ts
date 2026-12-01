@@ -10,7 +10,7 @@
 
 import { readFileSync } from 'node:fs';
 import type { ActionGroup, ActionItem, Agent } from '@conductor/shared';
-import { actionGroupStatus } from '@conductor/shared';
+import { actionGroupStatus, alertIsStatus } from '@conductor/shared';
 import { addTarget, agentLabelMap, agentName, blockedWhy, groupBlocked, stalledItem, assignable, canEdit, dropOrder, groupsOf, holdMove, pickLabel, pickWith, pickedProjects, progress, togglePick, toldWords } from './actions.js';
 import { navActionId, navId, navTree } from '../shell/navtree.js';
 import { alertTitle } from '../shell/describe.js';
@@ -156,6 +156,13 @@ const fold = navSrc.slice(navSrc.indexOf('function ActionFold'), navSrc.indexOf(
 check('the navigator renames a group in place: ✎, or F2 on it, as a job or an agent', /<RenameButton name=\{group\.name\} onClick=\{\(\) => setRenaming\(true\)\} \/>/.test(fold) && /e\.key !== 'F2'/.test(fold) && /await patchGroup\(project\.id, group\.id, \{ name \}\)/.test(fold));
 check('an emptied name is refused there, not sent', /if \(!name\) throw new Error\('a group needs a name'\)/.test(fold));
 check('the Actions screen has a visible ✎ rename beside the group\'s name', /✎ rename/.test(src('./route.tsx')) && /onClick=\{\(\) => setRenaming\(group\.name\)\}/.test(src('./route.tsx')));
+
+console.log('\n13 · not every alert is equal: status apart from what needs you (Action #7)');
+check('merges, finishes offered and budget warnings are status', ['merged', 'finished', 'budget_over', 'daily_budget', 'monthly_budget'].every((k) => alertIsStatus({ kind: k as never })));
+check('failures, blocks, hand-offs, connections and the rest need you', ['failed', 'action_blocked', 'action_stalled', 'handoff_held', 'connection', 'blocked_dep', 'folder_gone', 'note_due', 'server_down', 'reconnecting', 'budget'].every((k) => !alertIsStatus({ kind: k as never })));
+check('the counts, the tree, the Agent tabs and the desktop notices read only what needs you', [src('../shell/Navigator.tsx'), src('../agent/agent.tsx'), src('../attention/NeedsPanel.tsx'), src('../attention/always.tsx')].every((f) => /useNeedsAlerts\(\)/.test(f) && !/useAlerts\(\)/.test(f)));
+check('the top bar lights only for what needs you, and says "N updates" quietly', /const alerts = useNeedsAlerts\(\);\s*const updates = useStatusAlerts\(\);/.test(src('../shell/shell.tsx')) && /update\{updates\.length === 1 \? '' : 's'\}/.test(src('../shell/shell.tsx')));
+check('Needs You lists updates after, folded, with dismiss all', /<UpdatesSection updates=\{updates\} card=\{card\} \/>/.test(src('../attention/route.tsx')) && /dismiss all/.test(src('../attention/route.tsx')) && /Promise\.allSettled\(updates\.map\(\(a\) => dismissAlert\(a\.id\)\)\)/.test(src('../attention/route.tsx')));
 
 console.log(
   failures === 0
