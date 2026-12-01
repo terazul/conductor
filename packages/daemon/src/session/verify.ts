@@ -35,6 +35,7 @@ import { CONDUCTOR_LINES, MESSAGE_LINE, SHOWN_LINE, TURN_END_LINE } from './back
 import { codexRuntime } from './backends/codex-client.js';
 import { codexAutonomyProblem, codexScript, codexSuggestions } from './backends/codex.js';
 import { getActionItem } from './actions.js';
+import { toolSummary } from './translate.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -3880,6 +3881,9 @@ async function main(): Promise<void> {
     check('and the ones given go together', goneBulk.status === 200 && goneBulk.body.deleted === 2 && JSON.stringify((await bulk()).items.map((i) => i.name)) === '["b"]');
     check('an empty list is refused', (await send('POST', `${acts}/items/delete`, { itemIds: [] })).status === 400);
     callTool('agt_act2', 'action_group_delete', { group: 'Bulk' });
+
+    // The transcript highlights an Action taken up, closed or blocked by its first line (Amendment 235).
+    check('an Actions step sums up as its first line, not "N lines"', toolSummary('mcp__conductor__action_next', 'Now active: #5 Tidy up (group G, priority 3).\n\nThe detail.\n\nWhen it is done…', true) === 'Now active: #5 Tidy up (group G, priority 3).' && toolSummary('action_close', 'Closed #5. G is done.', true) === 'Closed #5. G is done.' && toolSummary('mcp__conductor__actions_list', 'a\nb\nc', true) === '3 lines');
 
     const numbered = now.items.map((i) => i.number);
     await send('DELETE', `${acts}/items/${now.items[0]!.id}`);

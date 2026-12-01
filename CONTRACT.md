@@ -200,6 +200,16 @@ path; and precedence is `deny` > `defer` > `ask` > `allow`.
 because Amendment 148 was published first from another session. Their commit messages keep the
 old numbers.*
 
+### Amendment 235 — **An agent's Actions steps stand out in its transcript**
+
+Asked 1 Dec: *"when you take on ACTIONS to work on for an agent, highlight the command that it is executing, similar
+to the colors you give in the text for stuff I type... maybe a different color background with the command in it."*
+An `action_next`, `action_close` or `action_blocked` call (`actionStep`, by the tool name's end, so on every engine)
+is drawn as a block of its own colour (`ActionStepBlock`, `.ag-actstep`), as what you type has `--you`: **▶ Action**
+in sky (`--proj-sky`, a hue no status has) with "Now active: #5 …", **✓ Closed** in `--done` with the agent's
+summary, **⏸ Blocked** in `--need` with its reason. Folded steps keep them shown (`pinned`). So the line is there to
+show, the daemon's `toolSummary` sums those three up as their result's first line rather than "N lines".
+
 ### Amendment 234 — **Not every alert is equal: status apart from what needs you**
 
 Action #7, *"Simplify messages"*: *"I keep getting alerts that some stuff has finished. Not all alerts are equal. Some
