@@ -34,6 +34,7 @@
 import { CONDUCTOR_LINES, MESSAGE_LINE, SHOWN_LINE, TURN_END_LINE } from './background.js';
 import { codexRuntime } from './backends/codex-client.js';
 import { codexAutonomyProblem, codexScript, codexSuggestions } from './backends/codex.js';
+import { getActionItem } from './actions.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -68,7 +69,7 @@ import type { PermissionRequest, PermissionRequestResult, SessionConfig, Session
 import { build } from '../index.js';
 import { MCP_TOOLS, callTool, toolsFor } from '../routes/helpers.js';
 /** Every agent's Actions tools (Amendment 225), after its own. */
-const ACTS = ['actions_list', 'action_add', 'action_update', 'action_next', 'action_close'];
+const ACTS = ['actions_list', 'action_add', 'action_update', 'action_next', 'action_close', 'action_blocked'];
 /** A tool list's names, the Actions tools every agent has left out: what is particular to this agent. */
 const own = (names: readonly string[]): string => names.filter((n) => !ACTS.includes(n.replace(/^mcp__conductor__/, ''))).join();
 import { openDb, row, type Db } from '../db/index.js';
@@ -3758,6 +3759,9 @@ async function main(): Promise<void> {
     const first = callTool('agt_act', 'action_next', {});
     let now = (await groups()).find((x) => x.id === g!.id)!;
     check('action_next gives the first in order, made Active, and the group is Active', /Now active: #\d+ Write the changelog/.test(first.content[0]!.text) && /Every merged PR/.test(first.content[0]!.text) && now.items[0]!.status === 'active' && now.status === 'active', first.content[0]!.text);
+    // agt_act is `done` (a fixture that never ran): Active under an agent that ended its turn is stalled (Amendment 230).
+    const stalledAlert = () => alerts().list().find((a) => a.kind === 'action_stalled' && a.actionItemId === now.items[0]!.id);
+    check('an agent that ended its turn with an Action still Active is in Needs You, saying which', stalledAlert()?.actionNumber === now.items[0]!.number && stalledAlert()?.agentIds[0] === 'agt_act' && stalledAlert()?.projectId === pid, JSON.stringify(stalledAlert()));
     check('called again before closing, it gives the same one', /Still active: #\d+ Write the changelog/.test(callTool('agt_act', 'action_next', {}).content[0]!.text));
     const busyAdd = await add('Add a screenshot');
     check('an agent working on one of its Actions is not told of a new one: its next action_next finds it', toldOf('agt_act', /Add a screenshot/) === 0 && busyAdd.body.told === undefined);
@@ -3770,6 +3774,7 @@ async function main(): Promise<void> {
     now = (await groups()).find((x) => x.id === g!.id)!;
     check('action_close closes it, keeps the summary, and says what is left', !closed.isError && /3 left/.test(closed.content[0]!.text) && now.items[0]!.status === 'closed' && now.items[0]!.closeSummary === 'Wrote CHANGELOG.md.', closed.content[0]!.text);
     check('with none active, the group reads New again', now.status === 'new');
+    check('closing it cleared its stopped-mid-Action alert', stalledAlert() === undefined);
 
     // Hold: the item, then the group.
     await send('PATCH', `${acts}/items/${now.items[1]!.id}`, { held: true });
@@ -3777,6 +3782,7 @@ async function main(): Promise<void> {
     now = (await groups()).find((x) => x.id === g!.id)!;
     await send('PATCH', `${acts}/items/${now.items[2]!.id}`, { held: true });
     check('an active item put on Hold cannot be closed by its agent', callTool('agt_act', 'action_close', { number: now.items[2]!.number, summary: 'done' }).isError === true);
+    check('and its agent, which had stopped on it, is sent on to its next rather than left waiting', toldOf('agt_act', /on hold: leave it\. Call action_next for your next one/) >= 1);
     await send('PATCH', `${acts}/items/${now.items[2]!.id}`, { held: false });
     now = (await groups()).find((x) => x.id === g!.id)!;
     check('off Hold, an active one comes back Assigned, and a held one back to what it was', now.items[2]!.status === 'assigned' && now.items[1]!.status === 'hold');
@@ -3832,6 +3838,21 @@ async function main(): Promise<void> {
     check('and holds one', !callTool('agt_act2', 'action_update', { number: found!.items[0]!.number, hold: true }).isError && (await groups()).find((x) => x.id === found!.id)!.items[0]!.status === 'hold');
     check('a # not in its project is refused', callTool('agt_act2', 'action_update', { number: 99999, hold: true }).isError === true);
     await send('DELETE', `${acts}/groups/${found!.id}`);
+
+    // An agent blocked on one of its Actions says so (Amendment 231): on hold with its reason, and in Needs You.
+    const dns = (await send<Reply>('POST', `${acts}/groups/${auth.id}/items`, { name: 'Point inbox at SES' })).body.project!.actions!.find((x) => x.id === auth.id)!.items.at(-1)!;
+    await send('POST', `${acts}/assign`, { agentId: 'agt_act2', itemId: dns.id });
+    check('blocking needs a reason', callTool('agt_act2', 'action_blocked', { number: dns.number }).isError === true);
+    check('and only its own', callTool('agt_act', 'action_blocked', { number: dns.number, reason: 'x' }).isError === true);
+    const blockedSaid = callTool('agt_act2', 'action_blocked', { number: dns.number, reason: 'Needs an MX record for inbox.example.com.' });
+    const dnsNow = () => getActionItem(db, dns.id);
+    check('action_blocked puts it on hold with its reason, and tells the agent to go on', !blockedSaid.isError && /Call action_next for your next one/.test(blockedSaid.content[0]!.text) && dnsNow()?.status === 'hold' && dnsNow()?.blockedReason === 'Needs an MX record for inbox.example.com.', blockedSaid.content[0]!.text);
+    const blockedAlert = () => alerts().list().find((a) => a.kind === 'action_blocked' && a.actionItemId === dns.id);
+    check('Needs You has it, saying what it needs', blockedAlert()?.detail === 'Needs an MX record for inbox.example.com.' && blockedAlert()?.agentIds[0] === 'agt_act2' && blockedAlert()?.actionNumber === dns.number);
+    check('action_next passes it by', !/Point inbox at SES/.test(callTool('agt_act2', 'action_next', {}).content[0]!.text));
+    await send('PATCH', `${acts}/items/${dns.id}`, { held: false });
+    check('taken off hold, it is no longer blocked: assigned again, its reason and its alert gone', dnsNow()?.status === 'assigned' && dnsNow()?.blockedReason === undefined && blockedAlert() === undefined, JSON.stringify(dnsNow()));
+    check('and its agent is told to pick it up', toldOf('agt_act2', /took #\d+ Point inbox at SES off hold/) === 1);
 
     const numbered = now.items.map((i) => i.number);
     await send('DELETE', `${acts}/items/${now.items[0]!.id}`);

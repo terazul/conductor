@@ -11,8 +11,10 @@
 import { readFileSync } from 'node:fs';
 import type { ActionGroup, ActionItem, Agent } from '@conductor/shared';
 import { actionGroupStatus } from '@conductor/shared';
-import { addTarget, agentLabelMap, agentName, assignable, canEdit, dropOrder, groupsOf, holdMove, pickLabel, pickWith, pickedProjects, progress, togglePick, toldWords } from './actions.js';
+import { addTarget, agentLabelMap, agentName, blockedWhy, groupBlocked, stalledItem, assignable, canEdit, dropOrder, groupsOf, holdMove, pickLabel, pickWith, pickedProjects, progress, togglePick, toldWords } from './actions.js';
 import { navActionId, navId, navTree } from '../shell/navtree.js';
+import { alertTitle } from '../shell/describe.js';
+import { alertActions } from '../attention/alerts.js';
 import { CODEX_MODES } from '../spawn/autonomy.js';
 import { codexAutonomy } from '../spawn/engine.js';
 
@@ -71,11 +73,11 @@ check('the notice says whether the agent was told', /told\./.test(toldWords('sen
 console.log('\n5 · the navigator has an Actions section, first of its sections, which are alphabetical');
 const tree = navTree([{ id: 'p', name: 'web', path: '/w', actions: [group('Release', [item(1, 'closed'), item(2, 'active')]), group('Auth', [])] }], [], [], []);
 check('its groups by name, with status, progress and their items in order', JSON.stringify(tree[0]!.actions) === JSON.stringify([
-  { id: 'Auth', name: 'Auth', status: 'new', progress: 'empty', items: [] },
+  { id: 'Auth', name: 'Auth', status: 'new', progress: 'empty', items: [], blocked: false },
   { id: 'Release', name: 'Release', status: 'active', progress: '1/2 closed', items: [
-    { id: 'i1', number: 1, name: 'item 1', status: 'closed' },
-    { id: 'i2', number: 2, name: 'item 2', status: 'active' },
-  ] },
+    { id: 'i1', number: 1, name: 'item 1', status: 'closed', blocked: false },
+    { id: 'i2', number: 2, name: 'item 2', status: 'active', blocked: false },
+  ], blocked: false },
 ]), JSON.stringify(tree[0]!.actions));
 check('a project without actions has an empty section', navTree([{ id: 'p', name: 'web', path: '/w' }], [], [], [])[0]!.actions.length === 0);
 check('its node id is p:<id>:actions', navId('web', 'actions') === 'p:web:actions');
@@ -118,6 +120,28 @@ check('else the only one shown, else none until you choose', addTarget(ps, [ps[1
 const screenSrc = src('./route.tsx');
 check('the screen has the picker, a project for the new group, and the groups under each project', /<ProjectPicker projects=\{projects\} pick=\{pick\} onPick=\{setPick\} \/>/.test(screenSrc) && /aria-label="project for the new group"/.test(screenSrc) && /className=\{`ac-proj \$\{projClass/.test(screenSrc));
 check('the add waits for a project, and saying why', /disabled=\{!to \|\| cmd\.busy \|\| !name\.trim\(\)\}/.test(screenSrc) && /Choose the project it goes to first/.test(screenSrc));
+
+console.log('\n9 · an agent that stopped mid-Action (Amendment 230)');
+check('Active under an agent that ended its turn is stalled; under one working, or not Active, it is not', stalledItem({ status: 'active', agentId: 'a1' }, [{ id: 'a1', status: 'done' }]) && !stalledItem({ status: 'active', agentId: 'a1' }, [{ id: 'a1', status: 'working' }]) && !stalledItem({ status: 'assigned', agentId: 'a1' }, [{ id: 'a1', status: 'done' }]));
+const stall = { id: 'action_stalled:i5:9', kind: 'action_stalled' as const, cause: 'stopped with an Action active', projectId: 'p', jobId: 'j', agentIds: ['a1'], since: 'x', actionNumber: 5, actionName: 'Paste a reservation', actionItemId: 'i5', detail: 'Needs an MX record.' };
+const devAgent = agent('a1', { status: 'done' });
+check('the card says who stopped on which, and that its group waits', JSON.stringify(alertTitle(stall, [devAgent])) === JSON.stringify({ head: 'developer', subject: 'is blocked: it stopped with #5 Paste a reservation still active, so its group waits' }));
+check('its buttons: carry on, hold it and go on, open the agent, dismiss', alertActions(stall, [devAgent]).map((a) => a.id).join() === 'action_carry_on,action_hold,open,dismiss');
+check('the agent\'s reason is on the card, as "it said"', /alert\.kind === 'action_stalled' && alert\.detail !== undefined && <Kv k="it said"/.test(src('../attention/AlertCard.tsx')));
+check('hold only holds: the daemon sends the agent on to its next', /case 'action_hold':[\s\S]{0,200}patchItem\(a\.projectId, a\.itemId, \{ held: true \}\), SENT\)/.test(src('../attention/AlertCard.tsx')));
+
+console.log('\n10 · a blocked task says so (Amendment 231)');
+const held = { status: 'hold' as const, agentId: 'a1', blockedReason: 'Needs an MX record.' };
+check('an item its agent blocked reads as Blocked, with what it needs', blockedWhy(held, [{ id: 'a1', status: 'working' }]) === 'Needs an MX record.');
+check('and one whose agent stopped mid-way does too; a plain hold does not', blockedWhy({ status: 'active', agentId: 'a1' }, [{ id: 'a1', status: 'done' }]) !== null && blockedWhy({ status: 'hold', agentId: 'a1' }, [{ id: 'a1', status: 'done' }]) === null);
+check('a group with a blocked item reads as Blocked', groupBlocked({ items: [item(1, 'closed'), { ...item(2, 'hold'), blockedReason: 'x' }] }, []) && !groupBlocked({ items: [item(1, 'hold')] }, []));
+const navBlocked = navTree([{ id: 'p', name: 'web', path: '/w', actions: [group('G', [{ ...item(3, 'hold', 'a1'), blockedReason: 'needs DNS' }])] }], [], [], []);
+check('the navigator marks the item and its group Blocked', navBlocked[0]!.actions[0]!.blocked && navBlocked[0]!.actions[0]!.items[0]!.blocked);
+check('and draws Blocked, in amber, for both', /i\.blocked \? 'Blocked' : ITEM_STATUS\[i\.status\]/.test(nav) && /group\.blocked \? 'Blocked' : GROUP_STATUS\[group\.status\]/.test(nav) && /\.sh-nav-act\.is-blocked \{\s*color: var\(--need\);/.test(src('../shell/shell.css')));
+check('the Actions screen shows Blocked and the reason', /'Blocked'|>\s*Blocked\s*</.test(src('./route.tsx')) && /<b>blocked:<\/b> \{blocked\}/.test(src('./route.tsx')));
+const blockedCard = { ...stall, id: 'action_blocked:i5:t', kind: 'action_blocked' as const, cause: 'blocked', detail: 'Needs an MX record.' };
+check('Needs You: who is blocked on which, and it needs you', JSON.stringify(alertTitle(blockedCard, [devAgent])) === JSON.stringify({ head: 'developer', subject: 'is blocked on #5 Paste a reservation and needs you' }));
+check('its button takes it off hold, which tells the agent', alertActions(blockedCard, [devAgent]).map((a) => a.id).join() === 'action_unhold,open,dismiss' && /case 'action_unhold':[\s\S]{0,200}patchItem\(a\.projectId, a\.itemId, \{ held: false \}\)/.test(src('../attention/AlertCard.tsx')));
 
 console.log(
   failures === 0

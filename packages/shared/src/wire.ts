@@ -93,6 +93,11 @@ export interface ActionItem {
   agentId?: string;
   /** What the agent said when it closed it. */
   closeSummary?: string;
+  /**
+   * Amendment 231: why it is blocked, in its agent's words, when the agent called `action_blocked`. A
+   * blocked item is on hold, so its agent went on to its next; it reads as Blocked until it comes off hold.
+   */
+  blockedReason?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -967,7 +972,19 @@ export type AlertKind =
    * A message to an agent that is not failed was refused because its job's worktree is gone
    * (Amendment 199): recreate it. Clears once the folder is back. A failed agent's is `failed`.
    */
-  | 'folder_gone';
+  | 'folder_gone'
+  /**
+   * An agent ended its turn with one of its Actions still Active (Amendment 230): it stopped mid-way
+   * and nothing will wake it, so its group waits behind that item. `actionNumber`, `actionName` and
+   * `actionItemId` say which; `detail` is the agent's last reply, its reason. Clears when the item
+   * moves or the agent works again.
+   */
+  | 'action_stalled'
+  /**
+   * An agent said it is blocked on one of its Actions (Amendment 231, `action_blocked`): it put it on hold
+   * and went on, and needs you. `detail` is what it needs. Clears when the item comes off hold.
+   */
+  | 'action_blocked';
 
 /**
  * Not a PendingRequest: a pending request is a tool call waiting for approve or deny,
@@ -1014,8 +1031,15 @@ export interface Alert {
    * `copilot` or `openrouter`.
    */
   provider?: string;
-  /** failed: what the SDK said, from the status event's `detail`. folder_gone (Amendment 199): the folder that is gone. */
+  /**
+   * failed: what the SDK said, from the status event's `detail`. folder_gone (Amendment 199): the folder
+   * that is gone. action_stalled (Amendment 230): the agent's last reply.
+   */
   detail?: string;
+  /** action_stalled (Amendment 230), action_blocked (Amendment 231): the Action, by its #, name and id. */
+  actionNumber?: number;
+  actionName?: string;
+  actionItemId?: string;
   /**
    * blocked_dep (Amendment 85): the agent being waited on. Not in `agentIds`, so it isn't
    * counted twice: its own failure already has an alert.

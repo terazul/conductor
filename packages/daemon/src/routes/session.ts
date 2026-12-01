@@ -798,9 +798,8 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
     return i;
   };
   /** Told only while it works: the change is in its next action_next or action_close otherwise. */
-  const stop = (agents: readonly string[], why: string) => {
-    if (agents.length > 0) sup.tellActions(agents, `${why} Stop working on it; call action_next for what is left, if anything.`);
-  };
+  const stop = (agents: readonly string[], why: string): string[] =>
+    agents.length > 0 ? sup.tellActions(agents, `${why} Stop working on it; call action_next for what is left, if anything.`) : [];
   type Pid = { Params: { projectId: string } };
   type Gid = { Params: { projectId: string; groupId: string } };
   type Iid = { Params: { projectId: string; itemId: string } };
@@ -817,6 +816,8 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
       const group = updateActionGroup(db, was.id, (req.body ?? {}) as { name?: unknown; held?: unknown });
       if (group.held && !was.held) {
         stop(group.items.filter((i) => i.status === 'active' && i.agentId).map((i) => i.agentId!), `The user put the Action group ${group.name} on hold.`);
+        // Its agent goes on with its work elsewhere, if it has some (Amendment 230).
+        if (was.agentId) carryOn(req.params.projectId, was.agentId, `The user put the Action group "${group.name}" on hold.`);
       }
       if (was.held && !group.held && group.agentId) nudge(req.params.projectId, group.agentId, group, `The user took the Action group "${group.name}" off hold.`);
       return { group, project: sendProject(req.params.projectId) };
@@ -849,7 +850,12 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
     acting(reply, req.params.projectId, () => {
       const was = itemIn(req.params.projectId, req.params.itemId);
       const { item, stopped } = updateActionItem(db, was.id, (req.body ?? {}) as Record<string, unknown>);
-      if (stopped) stop([stopped], `The user put #${item.number} ${item.name} on hold.`);
+      // Working on it now: told to stop and go on. Otherwise, stopped or between Actions, it is woken to go
+      // on to its next rather than wait (Amendment 230): the agent that stopped on this one, above all.
+      const missed = stopped ? stop([stopped], `The user put #${item.number} ${item.name} on hold.`) : [];
+      if (was.status !== 'hold' && item.status === 'hold' && item.agentId && (!stopped || missed.includes(item.agentId))) {
+        carryOn(req.params.projectId, item.agentId, `The user put #${item.number} ${item.name} on hold: leave it.`);
+      }
       // Off hold and back with an agent: told, as a new one is.
       if (was.status === 'hold' && item.status === 'assigned' && item.agentId) {
         nudge(req.params.projectId, item.agentId, getActionGroup(db, item.groupId)!, `The user took #${item.number} ${item.name} off hold.`);
@@ -884,6 +890,17 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
     const busy = projectActions(db, projectId).some((g) => g.items.some((i) => i.agentId === agentId && i.status === 'active'));
     if (busy) return null;
     return give(agentId, `${what} Call action_next for it, do it, then action_close with its # and what you did.`);
+  };
+  /**
+   * Something of an agent's was put on hold (Amendment 230): it goes on to its next Action rather than
+   * wait, which wakes one that had stopped. Not when it is working on another Action (its next
+   * action_next comes anyway), nor when it has nothing left outside a held group.
+   */
+  const carryOn = (projectId: string, agentId: string, what: string) => {
+    const groups = projectActions(db, projectId);
+    if (groups.some((g) => !g.held && g.items.some((i) => i.agentId === agentId && i.status === 'active'))) return null;
+    if (!groups.some((g) => !g.held && g.items.some((i) => i.agentId === agentId && i.status === 'assigned'))) return null;
+    return give(agentId, `${what} Call action_next for your next one, do it, then action_close with its # and what you did.`);
   };
   /** Sent now, or when its turn ends; refused only where a message would be (its folder gone). */
   const give = (agentId: string, text: string): { told: 'sent' | 'when done' | 'not told'; detail?: string } => {

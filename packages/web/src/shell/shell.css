@@ -613,6 +613,12 @@ summary:has(> .sh-nav-chev)::-webkit-details-marker {
   color: var(--status-queued);
 }
 
+/* Blocked (Amendment 231): amber, as what needs you is. */
+.sh-nav-act.is-blocked {
+  color: var(--need);
+  font-weight: 600;
+}
+
 /* An Action item's #, before its name. */
 .sh-nav-num {
   font-family: var(--mono);

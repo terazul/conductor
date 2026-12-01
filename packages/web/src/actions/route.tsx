@@ -31,6 +31,8 @@ import {
   addTarget,
   agentLabelMap,
   agentName,
+  blockedWhy,
+  groupBlocked,
   assignable,
   canEdit,
   dropOrder,
@@ -199,6 +201,7 @@ function ItemRow({
   setDragging,
   focused,
   labels,
+  blocked,
 }: {
   project: Project;
   group: ActionGroup;
@@ -210,6 +213,8 @@ function ItemRow({
   focused?: boolean;
   /** The project's agents as the navigator names them (`agentLabelMap`). */
   labels: ReadonlyMap<string, string>;
+  /** Why it is blocked (Amendment 231): its agent's reason, or that it stopped mid-way. Null when it isn't. */
+  blocked: string | null;
 }) {
   const cmd = useCommand();
   const [open, setOpen] = useState(focused === true);
@@ -251,11 +256,22 @@ function ItemRow({
         <span className={`ac-prio p${item.priority}`} title="Priority: 1 is the highest, 5 the lowest">
           P{item.priority}
         </span>
-        <span className={`ac-status is-${item.status}`}>{ITEM_STATUS[item.status]}</span>
+        {blocked ? (
+          <span className="ac-status is-blocked" title={`Blocked: ${blocked}`}>
+            Blocked
+          </span>
+        ) : (
+          <span className={`ac-status is-${item.status}`}>{ITEM_STATUS[item.status]}</span>
+        )}
         {who && <span className="ac-who" title="The agent it is given to">{who}</span>}
       </div>
       {open && !editing && (
         <div className="ac-item-body">
+          {blocked && (
+            <p className="ac-text ac-blocked">
+              <b>blocked:</b> {blocked}
+            </p>
+          )}
           <p className="ac-text">{item.description || 'No description.'}</p>
           {item.closeSummary && (
             <p className="ac-text ac-summary">
@@ -354,7 +370,7 @@ function GroupPane({ project, group, agents, itemId }: { project: Project; group
             }}
           />
         )}
-        <span className={`ac-status is-${group.status}`}>{GROUP_STATUS[group.status]}</span>
+        <span className={`ac-status is-${groupBlocked(group, allAgents) ? 'blocked' : group.status}`}>{groupBlocked(group, allAgents) ? 'Blocked' : GROUP_STATUS[group.status]}</span>
         <span className="ac-quiet">{progress(group)}</span>
         <span className="ac-grow" />
         {owner ? (
@@ -409,7 +425,7 @@ function GroupPane({ project, group, agents, itemId }: { project: Project; group
           }}
         >
           {group.items.map((item) => (
-            <ItemRow key={item.id} project={project} group={group} item={item} agents={agents} dragging={dragging} setDragging={setDragging} focused={item.id === itemId} labels={labels} />
+            <ItemRow key={item.id} project={project} group={group} item={item} agents={agents} dragging={dragging} setDragging={setDragging} focused={item.id === itemId} labels={labels} blocked={blockedWhy(item, allAgents)} />
           ))}
         </ol>
       )}
@@ -553,7 +569,7 @@ function Actions() {
                           onClick={() => openActions(p.id, g.id)}
                         >
                           <span className="ac-group-name">{g.name}</span>
-                          <span className={`ac-status is-${g.status}`}>{GROUP_STATUS[g.status]}</span>
+                          <span className={`ac-status is-${groupBlocked(g, agents) ? 'blocked' : g.status}`}>{groupBlocked(g, agents) ? 'Blocked' : GROUP_STATUS[g.status]}</span>
                           <span className="ac-quiet">{progress(g)}</span>
                         </button>
                       </li>
