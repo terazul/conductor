@@ -23,6 +23,7 @@
  * want the real origin.
  */
 
+import { inScope, liveScope, useScope } from '../shell/scope.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DevServer, SendConsoleToAgentResponse } from '@conductor/shared';
 import type { ScreenDef } from '../lib/screens.js';
@@ -67,9 +68,14 @@ function Preview() {
 
   // Live servers first; a dead one is still worth listing so the pane can say
   // "was on 3000" rather than silently forgetting.
+  // The navigator's project's servers, or every one under all projects (Amendment 236).
+  const scope = liveScope(useScope(), projects);
   const ordered = useMemo(
-    () => [...servers].sort((a, b) => Number(b.alive) - Number(a.alive) || a.port - b.port),
-    [servers],
+    () =>
+      [...servers]
+        .filter((s) => inScope(jobs.find((j) => j.id === s.jobId)?.projectId, scope))
+        .sort((a, b) => Number(b.alive) - Number(a.alive) || a.port - b.port),
+    [servers, jobs, scope],
   );
 
   /**

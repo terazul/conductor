@@ -21,8 +21,8 @@ import type { ScreenDef } from '../lib/screens.js';
 import { useAgents, useJobs, useProjects } from '../lib/store.js';
 import { useRoute } from '../shell/Navigator.js';
 import { openActions, openProject } from '../shell/nav.js';
+import { liveScope, useScope } from '../shell/scope.js';
 import { projClass, projectColors } from '../lib/projectColor.js';
-import { Chevron } from '../shell/ui.js';
 import { useCommand, type CommandHandle } from '../agent/endpoints.js';
 import {
   GROUP_STATUS,
@@ -38,13 +38,8 @@ import {
   dropOrder,
   groupsOf,
   holdMove,
-  pickLabel,
-  pickWith,
-  pickedProjects,
   progress,
-  togglePick,
   toldWords,
-  type ProjectPick,
 } from './actions.js';
 import {
   addGroup,
@@ -490,35 +485,6 @@ function GroupPane({ project, group, agents, itemId }: { project: Project; group
   );
 }
 
-/** The projects last shown, so leaving the screen and coming back keeps them until the page reloads (as Notes' filters). */
-let kept: ProjectPick = 'all';
-
-/** Tick the projects to show, or All: a button that opens a checklist. */
-function ProjectPicker({ projects, pick, onPick }: { projects: Project[]; pick: ProjectPick; onPick: (next: ProjectPick) => void }) {
-  const ids = projects.map((p) => p.id);
-  const [open, setOpen] = useState(false);
-  return (
-    <details className="ac-projects" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary className="ac-pick" title="Whose Actions to show: tick one or more, or All">
-        {pickLabel(projects, pick)} <Chevron open={open} />
-      </summary>
-      <div className="ac-projects-list" role="group" aria-label="projects">
-        <label className="ac-check">
-          <input type="checkbox" checked={pick === 'all'} onChange={() => onPick(pick === 'all' ? [] : 'all')} />
-          <b>All</b>
-        </label>
-        {projects.map((p) => (
-          <label key={p.id} className="ac-check">
-            <input type="checkbox" checked={pick === 'all' || pick.includes(p.id)} onChange={() => onPick(togglePick(pick, p.id, ids))} />
-            {p.name}
-            <span className="ac-quiet">{p.actions?.length ? `${p.actions.length} group${p.actions.length === 1 ? '' : 's'}` : ''}</span>
-          </label>
-        ))}
-      </div>
-    </details>
-  );
-}
-
 function Actions() {
   const projects = useProjects();
   const agents = useAgents();
@@ -526,21 +492,19 @@ function Actions() {
   const cmd = useCommand();
   const [name, setName] = useState('');
   const [target, setTarget] = useState<string | null>(null);
+  // The navigator's choice (Amendment 236), or the hash's project: its Actions, or every project's under All.
   const wanted = route.id === 'actions' ? route.params['projectId'] : undefined;
-  // A link to a project's Actions shows it, alongside what is shown if it is there already (Action #4).
-  const [pick, setPickState] = useState<ProjectPick>(() => (kept = pickWith(kept, wanted)));
-  const setPick = (next: ProjectPick) => setPickState((kept = next));
-  useEffect(() => {
-    setPickState((was) => (kept = pickWith(was, wanted)));
-  }, [wanted]);
+  const scope = liveScope(useScope(), projects);
+  const one = projects.find((p) => p.id === wanted) ?? projects.find((p) => p.id === scope);
   const colors = useMemo(() => projectColors(projects), [projects]);
-  const shown = pickedProjects(projects, pick);
+  const shown = one ? [one] : projects;
   const groupId = route.id === 'actions' ? route.params['groupId'] : undefined;
   const itemId = route.id === 'actions' ? route.params['itemId'] : undefined;
   const all = shown.flatMap((p) => groupsOf(p).map((g) => ({ project: p, group: g })));
   const here = all.find((x) => x.group.id === groupId) ?? all[0];
   const givable = here ? assignable(agents, here.project.id) : [];
-  const to = addTarget(projects, shown, target);
+  // One project shown: a new group is its. All of them: you choose which, beside its name (Action #4).
+  const to = one ? one.id : addTarget(projects, shown, target);
 
   const add = () => {
     const groupName = name.trim();
@@ -548,8 +512,6 @@ function Actions() {
     void cmd.run('Adding the group', async () => {
       const made = await addGroup(to, groupName);
       setName('');
-      // Added to a project not shown: it is shown now, with the rest.
-      if (pick !== 'all' && !pick.includes(to)) setPick(togglePick(pick, to, projects.map((p) => p.id)));
       const g = made.project.actions?.find((x) => x.name.toLowerCase() === groupName.toLowerCase());
       if (g) openActions(to, g.id);
     });
@@ -561,22 +523,27 @@ function Actions() {
         <span className="ui-crumb">
           <b>actions</b>
         </span>
-        <ProjectPicker projects={projects} pick={pick} onPick={setPick} />
-        <span className="ac-quiet">add a group to</span>
-        <select
-          className="ac-pick"
-          aria-label="project for the new group"
-          title="The project the new group goes to"
-          value={to ?? ''}
-          onChange={(e) => setTarget(e.target.value || null)}
-        >
-          <option value="">choose a project…</option>
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
+        {/* Whose: the navigator says (Amendment 236). */}
+        <span className="ac-quiet">{one ? one.name : 'all projects'}</span>
+        {!one && (
+          <>
+            <span className="ac-quiet">· add a group to</span>
+            <select
+              className="ac-pick"
+              aria-label="project for the new group"
+              title="The project the new group goes to"
+              value={to ?? ''}
+              onChange={(e) => setTarget(e.target.value || null)}
+            >
+              <option value="">choose a project…</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
         <input
           className="ac-input ac-newgroup"
           aria-label="new group name"
@@ -603,8 +570,6 @@ function Actions() {
 
       {projects.length === 0 ? (
         <p className="ac-empty">No projects yet. Add one on Fleet.</p>
-      ) : shown.length === 0 ? (
-        <p className="ac-empty">No project ticked. Tick one or more above, or All.</p>
       ) : (
         <div className="ac-body">
           <div className="ac-groups">
@@ -612,10 +577,14 @@ function Actions() {
               const groups = groupsOf(p);
               return (
                 <section key={p.id} className={`ac-proj ${projClass(colors.get(p.id))}`}>
-                  <button type="button" className="ac-phead" title={`Open ${p.name}`} onClick={() => openProject(p.id)}>
-                    <b>{p.name}</b>
-                    <span className="ac-quiet">{groups.length === 0 ? 'no groups' : `${groups.length} group${groups.length === 1 ? '' : 's'}`}</span>
-                  </button>
+                  {/* Under All projects, each project's groups under its name; one project needs none. */}
+                  {!one && (
+                    <button type="button" className="ac-phead" title={`Open ${p.name}`} onClick={() => openProject(p.id)}>
+                      <b>{p.name}</b>
+                      <span className="ac-quiet">{groups.length === 0 ? 'no groups' : `${groups.length} group${groups.length === 1 ? '' : 's'}`}</span>
+                    </button>
+                  )}
+                  {one && groups.length === 0 && <p className="ac-empty">No groups yet. Name one above.</p>}
                   <ul>
                     {groups.map((g) => (
                       <li key={g.id}>

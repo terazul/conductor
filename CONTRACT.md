@@ -200,6 +200,26 @@ path; and precedence is `deny` > `defer` > `ask` > `allow`.
 because Amendment 148 was published first from another session. Their commit messages keep the
 old numbers.*
 
+### Amendment 236 — **The top menu follows the left menu**
+
+Action #8, *"User menu management"*: *"The tabs on the top menu should be synced with the left menu panel. When I select
+a project on the left menu, the top should show the Actions, Agents, Needs You, etc for that project. We don't need a
+separate selection for the project in the middle panel."* Settled with the user: Needs You shows only the selected
+project; Fleet, Notes, Repeating and Metrics follow too; the left menu offers **All projects**.
+
+`shell/scope.ts`: the scope, one project's id or `null` for all, kept in localStorage (`conductor.projectScope`), with
+`useScope`, `inScope` and `liveScope` (a project gone since is all). The navigator sets it: **All projects**, its
+first row, and a project's name (`selectProject`, nav.ts), which keeps the screen you are on: Project, Actions, Files
+and Branches are sent the project in their hash; Fleet, Needs you, Preview, Metrics, Notes and Repeating read the
+scope; the Agent screen opens the project's latest agent; Settings, Diagnostics and Spawn open its page. Opening a
+project or an agent from anywhere sets it too (`remember`). Every screen reads it and none has a project picker of
+its own: Fleet filters its cards, Needs you its requests and alerts (an alert about no project shows under any),
+Preview its servers, Repeating its schedules, Notes and Metrics take it as their project (their pickers go), Actions
+loses Amendment 227's checklist (under all projects, each project's groups under its name, and a new group's project
+is chosen beside its name), and Project, Files and Branches ask for a project under all projects rather than picking
+one (Files only chooses for every screen when a job's link chose its project). The top bar's rail still counts every
+project. Amendment 227 is withdrawn.
+
 ### Amendment 235 — **An agent's Actions steps stand out in its transcript**
 
 Asked 1 Dec: *"when you take on ACTIONS to work on for an agent, highlight the command that it is executing, similar
@@ -208,7 +228,10 @@ An `action_next`, `action_close` or `action_blocked` call (`actionStep`, by the 
 is drawn as a block of its own colour (`ActionStepBlock`, `.ag-actstep`), as what you type has `--you`: **▶ Action**
 in sky (`--proj-sky`, a hue no status has) with "Now active: #5 …", **✓ Closed** in `--done` with the agent's
 summary, **⏸ Blocked** in `--need` with its reason. Folded steps keep them shown (`pinned`). So the line is there to
-show, the daemon's `toolSummary` sums those three up as their result's first line rather than "N lines".
+show, the daemon's `toolSummary` sums those three up as their result's first line rather than "N lines". Action #9 (*"I see a '>' on the stuff the agent picked up from the ACTIONS, but I can't click on it"*): the block's
+head is a button with a chevron, which opens the whole Action, found by its # (`actionStepNumber`) through the
+`ActionLookup` context the Agent screen provides from its agent's project: its group, status and priority, its
+description, and what was said when it was blocked or closed; one deleted since says so.
 
 ### Amendment 234 — **Not every alert is equal: status apart from what needs you**
 

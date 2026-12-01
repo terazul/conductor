@@ -13,6 +13,7 @@ import type { ActionGroup, ActionItem, Agent } from '@conductor/shared';
 import { actionGroupStatus, alertIsStatus } from '@conductor/shared';
 import { addTarget, agentLabelMap, agentName, blockedWhy, groupBlocked, stalledItem, assignable, canEdit, dropOrder, groupsOf, holdMove, pickLabel, pickWith, pickedProjects, progress, togglePick, toldWords } from './actions.js';
 import { navActionId, navId, navTree } from '../shell/navtree.js';
+import { inScope, liveScope } from '../shell/scope.js';
 import { alertTitle } from '../shell/describe.js';
 import { alertActions } from '../attention/alerts.js';
 import { CODEX_MODES } from '../spawn/autonomy.js';
@@ -119,7 +120,7 @@ check('the button says All projects, the one name, N projects, or none', pickLab
 check('a new group goes to the project you chose, from all of them', addTarget(ps, [ps[0]!], 'c') === 'c');
 check('else the only one shown, else none until you choose', addTarget(ps, [ps[1]!], null) === 'b' && addTarget(ps, ps, null) === null && addTarget(ps, ps, 'gone') === null);
 const screenSrc = src('./route.tsx');
-check('the screen has the picker, a project for the new group, and the groups under each project', /<ProjectPicker projects=\{projects\} pick=\{pick\} onPick=\{setPick\} \/>/.test(screenSrc) && /aria-label="project for the new group"/.test(screenSrc) && /className=\{`ac-proj \$\{projClass/.test(screenSrc));
+check('the navigator chooses the project (Amendment 236): no picker of its own; a project for a new group only under all projects, with the groups under each project', !/ProjectPicker/.test(screenSrc) && /const scope = liveScope\(useScope\(\), projects\);/.test(screenSrc) && /\{!one && \(\s*<>\s*<span className="ac-quiet">· add a group to<\/span>/.test(screenSrc) && /className=\{`ac-proj \$\{projClass/.test(screenSrc));
 check('the add waits for a project, and saying why', /disabled=\{!to \|\| cmd\.busy \|\| !name\.trim\(\)\}/.test(screenSrc) && /Choose the project it goes to first/.test(screenSrc));
 
 console.log('\n9 · an agent that stopped mid-Action (Amendment 230)');
@@ -168,6 +169,28 @@ console.log('\n14 · the description box grows its box');
 const css = src('./actions.css');
 check('the description keeps its own height, not flex: 1, so the form grows as it is dragged taller', /\.ac-desc \{\s*flex: none;[\s\S]{0,60}resize: vertical;/.test(css));
 check('and the pane never squeezes its parts: it scrolls', /\.ac-pane > \* \{\s*flex-shrink: 0;/.test(css));
+
+console.log('\n15 · the top menu follows the left menu (Action #8, Amendment 236)');
+check('under all projects everything is in scope; under one, only its own', inScope('a', null) && inScope('a', 'a') && !inScope('b', 'a') && !inScope(undefined, 'a'));
+check('a project that has gone is all projects again', liveScope('gone', [{ id: 'a' }]) === null && liveScope('a', [{ id: 'a' }]) === 'a');
+const navTs = src('../shell/nav.ts');
+check('opening a project or its agent anywhere selects it in the navigator', /if \(patch\.projectId\) setScope\(patch\.projectId\);/.test(navTs));
+check('choosing in the navigator keeps the screen you are on, now on that project', /export function selectProject\(/.test(navTs) && /PROJECT_PARAM_SCREENS: readonly string\[\] = \['project', 'actions', 'files', 'branches'\]/.test(navTs) && /SCOPE_SCREENS: readonly string\[\] = \['fleet', 'attention', 'preview', 'metrics', 'notes', 'repeating'\]/.test(navTs));
+const navTsx = src('../shell/Navigator.tsx');
+check('the navigator has All projects first, and a project\'s name selects it', /All projects<\/span>/.test(navTsx) && /onClick=\{\(\) => selectProject\(null, route, agents\)\}/.test(navTsx) && /onSelect=\{\(\) => selectProject\(p\.id, route, agents\)\}/.test(navTsx));
+const follows: [string, RegExp][] = [
+  ['../fleet/fleet.tsx', /\.filter\(\(p\) => inScope\(p\.id, scope\)\)/],
+  ['../fleet/project.tsx', /known\(scope \?\? undefined\)/],
+  ['../attention/route.tsx', /allPending\.filter\(\(r\) => inScope\(r\.projectId, scope\)\)/],
+  ['../files/route.tsx', /const scope = liveScope\(useScope\(\), projects\);/],
+  ['../branches/route.tsx', /return routed \?\? scope \?\? null;/],
+  ['../preview/route.tsx', /inScope\(jobs\.find\(\(j\) => j\.id === s\.jobId\)\?\.projectId, scope\)/],
+  ['../notes/route.tsx', /const projectId = liveScope\(useScope\(\), projects\);/],
+  ['../repeating/route.tsx', /inScope\(p\.id, scope\)/],
+  ['../metrics/route.tsx', /liveScope\(useScope\(\), projects\)/],
+];
+check('every screen follows it: Fleet, Project, Actions, Needs you, Files, Branches, Preview, Notes, Repeating, Metrics', follows.every(([f, re]) => re.test(src(f))), follows.filter(([f, re]) => !re.test(src(f))).map(([f]) => f).join());
+check('and none keeps a project picker of its own', ['../files/route.tsx', '../notes/route.tsx', '../metrics/route.tsx'].every((f) => !/aria-label="project"/.test(src(f))) && !/Choose one to see its branches/.test(src('../branches/route.tsx')));
 
 console.log(
   failures === 0

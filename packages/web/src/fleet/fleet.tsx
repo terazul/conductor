@@ -14,6 +14,7 @@ import { useNavParams } from '../lib/nav.js';
 import { SCREEN, highlight, openSpawn } from '../shell/nav.js';
 import { NewProject } from './NewProject.js';
 import { useSetting, writeSetting } from '../lib/settings.js';
+import { inScope, liveScope, useScope } from '../shell/scope.js';
 import { ORDER_KEY, SORTS, SORT_KEY, fleetSort, moveBefore, moveBy, parseOrder, sortFacts, sortProjects, type FleetSort } from './order.js';
 import { Tag, tildePath } from '../shell/ui.js';
 import { ProjectCard } from './card.js';
@@ -71,7 +72,9 @@ export function Fleet() {
   // The Sort by menu (Amendment 57); your order is one of its choices (Amendment 54).
   const order = parseOrder(useSetting(ORDER_KEY));
   const sort = fleetSort(useSetting(SORT_KEY), order);
-  const shown = sortProjects(projects, sort, order, facts);
+  // The navigator's choice (Amendment 236): its card alone, or every project's under All projects.
+  const scope = liveScope(useScope(), projects);
+  const shown = sortProjects(projects, sort, order, facts).filter((p) => inScope(p.id, scope));
   const place = (next: string[]): void => {
     writeSetting(ORDER_KEY, JSON.stringify(next));
     writeSetting(SORT_KEY, 'mine');

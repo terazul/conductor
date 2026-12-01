@@ -17,6 +17,7 @@
  * delete and the due badge, and the agent it was typed beside, which opens it.
  */
 
+import { liveScope, useScope } from '../shell/scope.js';
 import { useMemo, useState } from 'react';
 import type { ScreenDef } from '../lib/screens.js';
 import { projClass, projectColors } from '../lib/projectColor.js';
@@ -45,7 +46,8 @@ function Notes() {
   const set = (patch: Partial<NoteFilter>): void => setFilter((f) => (kept = { ...f, ...patch }));
   const colors = useMemo(() => projectColors(projects), [projects]);
   // A project or agent that has since gone is every project, or any agent, again.
-  const projectId = filter.projectId !== null && projects.some((p) => p.id === filter.projectId) ? filter.projectId : null;
+  // The navigator's choice (Amendment 236), where this screen had a picker of its own: one project's notes, or all.
+  const projectId = liveScope(useScope(), projects);
   const jobOf = (agentId: string): string | undefined => {
     const job = jobs.find((j) => j.id === allAgents.find((a) => a.id === agentId)?.jobId);
     return job ? jobWords(job) : undefined;
@@ -61,20 +63,7 @@ function Notes() {
         <span className="ui-crumb">
           <b>notes</b>
         </span>
-        <select
-          className="nt-pick"
-          aria-label="project"
-          title="Whose notes to show"
-          value={projectId ?? ''}
-          onChange={(e) => set({ projectId: e.target.value || null, agentId: null })}
-        >
-          <option value="">All projects</option>
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
+        <span className="nt-quiet">{projects.find((p) => p.id === projectId)?.name ?? 'all projects'}</span>
         <select
           className="nt-pick"
           aria-label="agent"

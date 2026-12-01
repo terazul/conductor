@@ -36,7 +36,7 @@ import {
   useFolds,
   useUnfolds,
 } from './folds.js';
-import { Transcript, buildTranscript, replyKeys, replyStates, startFoldedKeys } from './transcript.js';
+import { ActionLookup, Transcript, buildTranscript, replyKeys, replyStates, startFoldedKeys, type ActionDetail } from './transcript.js';
 import { ReadAllButton, toTick } from './readall.js';
 import { Composer } from './composer.js';
 import { HelperLock, lockedBy } from './HelperLock.js';
@@ -690,6 +690,17 @@ export function AgentScreen() {
 
   // Its name, as the navigator and its tab show it (Amendment 232); before the return for no agent, as a hook.
   const label = useAgentLabel(agent);
+  // An Actions step in the transcript unfolds to the whole Action (Action #9): found by its # in this agent's project.
+  const actionLookup = useMemo(() => {
+    const groups = projects.find((p) => p.id === agent?.projectId)?.actions ?? [];
+    return (n: number): ActionDetail | null => {
+      for (const g of groups) {
+        const item = g.items.find((i) => i.number === n);
+        if (item) return { item, group: g.name };
+      }
+      return null;
+    };
+  }, [projects, agent?.projectId]);
   if (!agent) {
     return (
       <div className="fl-screen">
@@ -927,14 +938,16 @@ export function AgentScreen() {
 
         <div className="fl-panebody" ref={bodyRef} onScroll={onScroll}>
           <LastAsk events={events} />
-          <Transcript
-            turns={turns}
-            agentId={agent.id}
-            role={label}
-            streaming={streaming}
-            links={links}
-            startFolded={startFolded}
-          />
+          <ActionLookup.Provider value={actionLookup}>
+            <Transcript
+              turns={turns}
+              agentId={agent.id}
+              role={label}
+              streaming={streaming}
+              links={links}
+              startFolded={startFolded}
+            />
+          </ActionLookup.Provider>
           {/*
             * Without it, the follow rule's restraint reads as "nothing is happening":
             * you scrolled up, and the agent kept talking below you.

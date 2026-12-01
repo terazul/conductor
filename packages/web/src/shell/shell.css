@@ -482,6 +482,27 @@
   color: var(--ink);
 }
 
+/* All projects (Amendment 236): the navigator's first row, which every screen then shows. A button, as a project's name is. */
+.sh-nav-all {
+  font: inherit;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 1px solid transparent;
+  cursor: pointer;
+  margin-bottom: 4px;
+  color: var(--ink2);
+}
+
+.sh-nav-all:hover {
+  background: var(--surf);
+  border-color: var(--line2);
+}
+
+.sh-nav-all .sh-nav-pname {
+  padding-left: 26px;
+}
+
 /*
  * Dragging a project into your order (Amendment 69), as a Fleet card drags: the one
  * moving dims, and a line marks where it lands — above the row it is dropped on, or

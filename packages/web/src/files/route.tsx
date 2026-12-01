@@ -20,6 +20,7 @@
  * its jobs adds that job's worktree on top, where the agents' isolated changes are.
  */
 
+import { liveScope, useScope } from '../shell/scope.js';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { DiffResponse, FileContentResponse, FileNode, Project } from '@conductor/shared';
 import type { ScreenDef } from '../lib/screens.js';
@@ -217,6 +218,13 @@ function Files() {
     update((st) => (st.job === job.jobId && st.project !== job.projectId ? { ...st, project: job.projectId } : st));
   }, [job?.jobId, job?.projectId]);
   const project = projects.find((p) => p.id === projectId) ?? null;
+  // The navigator's choice (Amendment 236): choosing a project there shows its folders here. Under all
+  // projects, Files asks for one, unless a link named a job, which says whose folders these are.
+  const scope = liveScope(useScope(), projects);
+  useEffect(() => {
+    const p = scope ? projects.find((x) => x.id === scope) : undefined;
+    if (p && !job && s.project !== p.id) update((st) => selectProject(st, p.id, dirRoot(p.id, p.path)));
+  }, [scope, projects, job?.jobId]);
 
   /**
    * Which project the column opens on, once per arrival (Amendment 91's one rule, which
@@ -249,8 +257,9 @@ function Files() {
 
   // The column's project is the highlighted one from here on, whoever chose it.
   useEffect(() => {
-    if (projectId && projects.some((p) => p.id === projectId)) highlight(projectId);
-  }, [projectId, projects]);
+    // Not under all projects, unless a job's link chose it: a project of Files' own picking must not choose for every screen.
+    if ((scope !== null || job) && projectId && projects.some((p) => p.id === projectId)) highlight(projectId);
+  }, [projectId, projects, scope, job?.jobId]);
 
   const roots = useMemo(() => rootsOf(project, job), [project, job]);
 
@@ -406,6 +415,14 @@ function Files() {
     );
   }
 
+  if (scope === null && !job && projects.length > 0) {
+    return (
+      <div className="c5-root">
+        <p className="c5-allprojects">All projects are selected. Choose a project in the left menu to see its files.</p>
+      </div>
+    );
+  }
+
   return (
     <div className="c5-root">
       <div className="c5-col" style={{ width: `${shownW}px` }}>
@@ -414,24 +431,10 @@ function Files() {
             <span className="c5-lab">Project</span>
           </div>
           <div className="c5-jobrow">
-            <select
-              className="c5-select"
-              value={projectId ?? ''}
-              onChange={(e) => {
-                const p = projects.find((x) => x.id === e.target.value);
-                if (p) update((st) => selectProject(st, p.id, dirRoot(p.id, p.path)));
-              }}
-              aria-label="project"
-            >
-              {/* A removed project, or one whose snapshot hasn't landed: say so rather
-                  than showing another project's name over this one's trees. */}
-              {!project && <option value={projectId ?? ''}>{projectId ? 'unavailable' : '—'}</option>}
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
+            {/* Whose folders: the navigator chooses (Amendment 236), so the name, not a picker. */}
+            <span className="c5-projname" title={project?.path}>
+              {project ? project.name : projectId ? 'unavailable' : '—'}
+            </span>
           </div>
           <div className="c5-jobrow">
             <select

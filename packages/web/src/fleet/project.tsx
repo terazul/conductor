@@ -12,6 +12,7 @@
  * ./route.tsx's plural `screens` export.
  */
 
+import { useScope } from '../shell/scope.js';
 import { useEffect, useMemo, useState } from 'react';
 import type { Agent, AgentStatus, Alert, Job, PendingRequest } from '@conductor/shared';
 import { rollupStatus } from '@conductor/shared';
@@ -268,7 +269,10 @@ export function ProjectScreen() {
    */
   const known = (id: string | undefined) =>
     id !== undefined && projects.some((p) => p.id === id) ? id : undefined;
-  const active = known(routed) ?? known(recall().projectId) ?? projects[0]?.id ?? null;
+  // The navigator's choice when the hash names none (Amendment 236). Under all projects it names none: the
+  // screen asks for one in the navigator rather than picking the first.
+  const scope = useScope();
+  const active = known(routed) ?? known(scope ?? undefined) ?? null;
 
   const project = projects.find((p) => p.id === active) ?? null;
   // The project shown is the highlighted one — including the fallback to the first
@@ -363,8 +367,8 @@ export function ProjectScreen() {
       <div className="fl-screen">
         <div className="fl-pane">
           <div className="fl-empty">
-            <p className="fl-empty-h">No project selected.</p>
-            <p>Pick one from the Fleet grid, or from the projects in the left panel.</p>
+            <p className="fl-empty-h">{projects.length === 0 ? 'No projects yet.' : 'All projects are selected.'}</p>
+            <p>{projects.length === 0 ? 'Add one on Fleet.' : 'Choose a project in the left menu to see its page.'}</p>
           </div>
         </div>
       </div>

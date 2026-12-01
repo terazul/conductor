@@ -28,6 +28,7 @@
 
 import type { Agent, DevServer, Job, Project } from '@conductor/shared';
 import { navigate, type NavParams } from '../lib/nav.js';
+import { setScope } from './scope.js';
 
 /**
  * Screen ids. Track B's own are definitive; the rest are other tracks' and are
@@ -59,6 +60,8 @@ let remembered: Remembered = {};
 
 function remember(patch: Remembered): void {
   remembered = { ...remembered, ...patch };
+  // Opening a project, or one of its agents, from anywhere selects it in the navigator too (Amendment 236).
+  if (patch.projectId) setScope(patch.projectId);
 }
 
 /** The last thing explicitly opened. Consulted only when the hash is silent. */
@@ -75,6 +78,42 @@ export function recall(): Remembered {
  */
 export function highlight(projectId: string): void {
   if (remembered.projectId !== projectId) remember({ projectId });
+}
+
+/** The screens that take the project in their hash, and are sent it when the navigator's choice changes. */
+const PROJECT_PARAM_SCREENS: readonly string[] = ['project', 'actions', 'files', 'branches'];
+/** The screens that read the navigator's choice as it is, with nothing in their hash to change. */
+const SCOPE_SCREENS: readonly string[] = ['fleet', 'attention', 'preview', 'metrics', 'notes', 'repeating'];
+
+/**
+ * The navigator's choice of project, or `null` for all projects (Amendment 236): every screen shows it, so
+ * the screen you are on stays and shows that project. The Agent screen opens the project's latest agent
+ * (or its Project screen, with none); a screen about no project at all (Settings, Diagnostics, Spawn) opens
+ * the project's page, or Fleet for all projects.
+ */
+export function selectProject(
+  projectId: string | null,
+  here: { id: string; params: NavParams },
+  agents: readonly Pick<Agent, 'id' | 'jobId' | 'projectId'>[],
+): void {
+  setScope(projectId);
+  if (projectId) remembered = { ...remembered, projectId };
+  if (here.id === SCREEN.agent) {
+    if (!projectId) return;
+    const on = agents.find((a) => a.id === here.params['agentId']);
+    if (on?.projectId === projectId) return;
+    const latest = agents.filter((a) => a.projectId === projectId).at(-1);
+    if (latest) openAgent(latest);
+    else openProject(projectId);
+    return;
+  }
+  if (PROJECT_PARAM_SCREENS.includes(here.id)) {
+    navigate(here.id, projectId ? { projectId } : {});
+    return;
+  }
+  if (SCOPE_SCREENS.includes(here.id)) return;
+  if (projectId) openProject(projectId);
+  else navigate(SCREEN.fleet);
 }
 
 // ── destinations ────────────────────────────────────────────────────────────
