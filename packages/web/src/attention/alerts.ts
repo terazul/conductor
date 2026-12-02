@@ -502,3 +502,18 @@ export function handOffChip(
         alertId: null,
       };
 }
+
+/**
+ * Alerts that need you, separated per project in the navigator's order (Amendment 238); those about no project
+ * (a lost connection, the fleet's budget) first, under "every project".
+ */
+export function needsByProject(alerts: readonly Alert[], ordered: readonly { id: string; name: string }[]): { projectId: string | null; name: string; alerts: Alert[] }[] {
+  const out: { projectId: string | null; name: string; alerts: Alert[] }[] = [];
+  const none = alerts.filter((a) => a.projectId === null);
+  if (none.length > 0) out.push({ projectId: null, name: 'every project', alerts: none });
+  for (const p of ordered) {
+    const mine = alerts.filter((a) => a.projectId === p.id);
+    if (mine.length > 0) out.push({ projectId: p.id, name: p.name, alerts: mine });
+  }
+  return out;
+}

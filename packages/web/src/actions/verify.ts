@@ -16,6 +16,7 @@ import { navActionId, navId, navTree } from '../shell/navtree.js';
 import { inScope, liveScope } from '../shell/scope.js';
 import { alertTitle } from '../shell/describe.js';
 import { alertActions } from '../attention/alerts.js';
+import { needsByProject } from '../attention/alerts.js';
 import { CODEX_MODES } from '../spawn/autonomy.js';
 import { codexAutonomy } from '../spawn/engine.js';
 
@@ -163,7 +164,7 @@ check('merges, finishes offered and budget warnings are status', ['merged', 'fin
 check('failures, blocks, hand-offs, connections and the rest need you', ['failed', 'action_blocked', 'action_stalled', 'handoff_held', 'connection', 'blocked_dep', 'folder_gone', 'note_due', 'server_down', 'reconnecting', 'budget'].every((k) => !alertIsStatus({ kind: k as never })));
 check('the counts, the tree, the Agent tabs and the desktop notices read only what needs you', [src('../shell/Navigator.tsx'), src('../agent/agent.tsx'), src('../attention/NeedsPanel.tsx'), src('../attention/always.tsx')].every((f) => /useNeedsAlerts\(\)/.test(f) && !/useAlerts\(\)/.test(f)));
 check('the top bar lights only for what needs you, and says "N updates" quietly', /const alerts = useNeedsAlerts\(\);\s*const updates = useStatusAlerts\(\);/.test(src('../shell/shell.tsx')) && /update\{updates\.length === 1 \? '' : 's'\}/.test(src('../shell/shell.tsx')));
-check('Needs You lists updates after, folded, with dismiss all', /<UpdatesSection updates=\{updates\} card=\{card\} \/>/.test(src('../attention/route.tsx')) && /dismiss all/.test(src('../attention/route.tsx')) && /Promise\.allSettled\(updates\.map\(\(a\) => dismissAlert\(a\.id\)\)\)/.test(src('../attention/route.tsx')));
+check('Needs You lists updates after, folded, with dismiss all', /<UpdatesSection key=\{showUpdates \? 'open' : 'shut'\} updates=\{updates\} card=\{card\} startOpen=\{showUpdates\} \/>/.test(src('../attention/route.tsx')) && /dismiss all/.test(src('../attention/route.tsx')) && /Promise\.allSettled\(updates\.map\(\(a\) => dismissAlert\(a\.id\)\)\)/.test(src('../attention/route.tsx')));
 
 console.log('\n14 · the description box grows its box');
 const css = src('./actions.css');
@@ -194,6 +195,19 @@ check('and none keeps a project picker of its own', ['../files/route.tsx', '../n
 
 console.log('\n16 · the groups column is resizable (Amendment 237)');
 check('dragged by a splitter, as the Project screen\'s column, its width kept as a setting', /const column = usePanel\(ACTIONS_GROUPS\);/.test(src('./route.tsx')) && /<div className="ac-groups" style=\{\{ width: `\$\{column\.size\}px` \}\}>/.test(src('./route.tsx')) && /<Splitter orientation="vertical" grow=\{1\} label="Resize the groups column" \{\.\.\.column\.handle\} \/>/.test(src('./route.tsx')) && /key: 'conductor\.actionsGroupsW'/.test(src('../shell/panels.ts')) && !/\.ac-groups \{[^}]*width: 260px/.test(src('./actions.css')));
+
+console.log('\n17 · All projects on Actions and Needs you (Amendment 238)');
+const rt = src('./route.tsx');
+check('Actions has its own All projects switch, kept as a setting', /aria-pressed=\{allProjects\}/.test(rt) && /writeSetting\(ACTIONS_ALL_KEY, allProjects \? null : 'true'\)/.test(rt));
+check('on, every project\'s Actions on one page, in the left menu\'s order, each item going back to its project', /<AllActions projects=\{ordered\} agents=\{agents\} colors=\{colors\} \/>/.test(rt) && /const ordered = useNavOrderedProjects\(\);/.test(rt) && /writeSetting\(ACTIONS_ALL_KEY, null\);\s*openActions\(projectId, groupId, itemId\);/.test(rt));
+check('the left menu\'s order is the navigator\'s own', /navProjects\(projects, rawSort, rawOrder, agents, pending, spent\)/.test(src('../shell/navorder.ts')));
+const atnSrc = src('../attention/route.tsx');
+check('Needs you has the switch in every head, and its alerts go per project in that order', (atnSrc.match(/\{allSwitch\}/g) ?? []).length === 3 && /const chosen = liveScope\(useScope\(\), projects\);\s*const scope = allProjects \? null : chosen;/.test(atnSrc) && /needsByProject\(needs, ordered\)/.test(atnSrc));
+check('separated per project, in the given order, those about no project first', JSON.stringify(needsByProject([{ id: 'x', projectId: 'b' }, { id: 'y', projectId: null }, { id: 'z', projectId: 'a' }] as never, [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }]).map((g) => g.name)) === '["every project","A","B"]');
+
+console.log('\n18 · "N updates" opens them, and an empty page says what waits elsewhere (Amendment 239)');
+check('the top bar\'s N updates opens Needs you on every project, its Updates open', /function openUpdates\(\): void \{\s*writeSetting\(NEEDS_ALL_KEY, 'true'\);\s*navigate\('attention', \{ updates: '1' \}\);/.test(src('../shell/shell.tsx')) && /onClick=\{openUpdates\}/.test(src('../shell/shell.tsx')));
+check('a project with nothing says how many wait in others, and offers all projects', /\{elsewhere\} \{elsewhere === 1 \? 'thing' : 'things'\} in other projects\./.test(src('../attention/route.tsx')) && /show all projects/.test(src('../attention/route.tsx')));
 
 console.log(
   failures === 0

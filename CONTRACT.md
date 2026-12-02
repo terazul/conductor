@@ -200,6 +200,30 @@ path; and precedence is `deny` > `defer` > `ask` > `allow`.
 because Amendment 148 was published first from another session. Their commit messages keep the
 old numbers.*
 
+### Amendment 239 — **"N updates" shows them; one merged card per job; a hook that crashed Needs you**
+
+Asked 2 Dec: *"why do I see '79 updates' on the top bar? When I click on it, it gives me a blank screen."* Three things.
+All 79 were `merged` cards (Amendment 144), every one kept until dismissed, and two projects' agents ran when-done
+steps after every turn: `finishAlerts` now shows each job's newest merge only, newest of every merge dismissed or
+not, so dismissing it puts the job's away. The rail counts every project's updates (Amendment 234) while Needs you
+showed only the navigator's project (Amendment 236), where they weren't: "N updates" now turns Needs you's All
+projects switch on and opens its Updates (`#attention?updates=1`), and a project with nothing says how many wait in
+the others, with **show all projects**. And Needs you called `useScope` only while its switch was off (Amendment
+238), so turning it on changed React's hook order and blanked the page: it is called every render now.
+
+### Amendment 238 — **All projects on Actions and Needs you, on the screen itself**
+
+Asked 2 Dec: *"On ACTIONS tab, allow me to select all projects. It will list all the ACTIONS on the same page separated
+per project in the same order as the projects on the left menu bar. Allow me to turn that off and go back to per
+project. Same thing with Needs you."* Each screen has its own **All projects** switch, a setting
+(`conductor.actionsAllProjects`, `conductor.needsAllProjects`, shell/navorder.ts), which wins over the navigator's
+choice (Amendment 236) while on, and gives it back when off. Actions, on (or with no project chosen): `AllActions`,
+every project in the navigator's order (`useNavOrderedProjects`, its `navProjects`), each with its groups and their
+items (#, name, priority, status or Blocked, agent); a project's name or an item turns the switch off and opens that
+project's Actions on it. Needs you, on: every project's requests and alerts, its alerts separated per project in
+that order (`needsByProject`, those about no project first); requests stay oldest first, the order they are answered
+in. The switch sits in each of its heads.
+
 ### Amendment 237 — **The Actions screen's groups column is resizable**
 
 Asked 1 Dec: *"make the group panel on the middle panel resizable"*. The groups column is a panel (`ACTIONS_GROUPS`,

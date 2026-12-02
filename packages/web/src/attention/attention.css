@@ -943,3 +943,42 @@
   color: var(--ink);
   border-color: var(--line2);
 }
+
+/* Its All projects switch (Amendment 238), at the right of each head. */
+.atn-allswitch {
+  font: inherit;
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  margin-left: auto;
+  background: none;
+  border: 1px solid var(--line2);
+  border-radius: 5px;
+  color: var(--ink2);
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.atn-allswitch:hover,
+.atn-allswitch.is-on {
+  color: var(--ink);
+  border-color: var(--ink3);
+}
+
+.atn-allswitch.is-on {
+  background: var(--surf2);
+}
+
+/* Every project's alerts, separated per project (Amendment 238). */
+.atn-proj {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.atn-projhead {
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  color: var(--ink2);
+  border-bottom: 1px solid var(--line);
+  padding: 2px 0 4px;
+}

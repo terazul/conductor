@@ -32,6 +32,8 @@ import { useAlerts, useFeedStatus, useMonthCorrection, useNeedsAlerts, usePendin
 import { alertWord, isOutage } from './describe.js';
 import { providerLabel } from '../lib/providers.js';
 import { openAttention } from './nav.js';
+import { navigate } from '../lib/nav.js';
+import { NEEDS_ALL_KEY } from './navorder.js';
 import { readSetting, useSetting, writeSetting } from '../lib/settings.js';
 import { Navigator, useRoute } from './Navigator.js';
 import { DETAILS_KEY, NAV_OPEN_KEY, detailsShown, navShown, rightPanelFor } from './navtree.js';
@@ -69,6 +71,16 @@ function useWaitClock(): number {
   return useNow();
 }
 
+/**
+ * The rail's "N updates" counts every project's, so it opens them where they are (Amendment 239): Needs you
+ * with its All projects switch on and its Updates open. It opened the navigator's project alone, where they
+ * often weren't, which read as a blank page.
+ */
+function openUpdates(): void {
+  writeSetting(NEEDS_ALL_KEY, 'true');
+  navigate('attention', { updates: '1' });
+}
+
 function AttentionRail() {
   const pending = usePending();
   // What needs you lights the rail; status (a merge, a budget warning) only says how many, quietly (Amendment 234).
@@ -83,7 +95,7 @@ function AttentionRail() {
         <i className="sh-alert-off" aria-hidden="true" />
         <span>nothing needs you</span>
         {updates.length > 0 ? (
-          <button type="button" className="sh-alert-updates" onClick={openAttention} title="Merges and warnings: status, nothing to do. See them in Needs you.">
+          <button type="button" className="sh-alert-updates" onClick={openUpdates} title="Merges and warnings: status, nothing to do. See them in Needs you.">
             {updates.length} update{updates.length === 1 ? '' : 's'}
           </button>
         ) : (
