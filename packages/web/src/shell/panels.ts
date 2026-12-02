@@ -55,6 +55,15 @@ export const AGENT_NEEDS: Panel = {
 };
 
 /** Its fallback is tokens.css's `--projcol`, which stays the width when nothing is kept. */
+/** The Actions screen's groups column (Amendment 237): dragged wider for long group names. */
+export const ACTIONS_GROUPS: Panel = {
+  key: 'conductor.actionsGroupsW',
+  axis: 'width',
+  fallback: 260,
+  min: 180,
+  share: 0.5,
+};
+
 export const PROJECT_COLUMN: Panel = {
   key: 'conductor.projectColW',
   axis: 'width',

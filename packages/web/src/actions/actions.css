@@ -32,14 +32,14 @@
   display: flex;
 }
 
+/* Its width is the panel's (ACTIONS_GROUPS, Amendment 237), dragged by the splitter beside it. */
 .ac-groups {
   list-style: none;
   margin: 0;
   padding: 10px 8px;
-  width: 260px;
   flex: none;
+  min-width: 0;
   overflow-y: auto;
-  border-right: 1px solid var(--line);
 }
 
 .ac-group {

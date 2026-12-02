@@ -200,6 +200,12 @@ path; and precedence is `deny` > `defer` > `ask` > `allow`.
 because Amendment 148 was published first from another session. Their commit messages keep the
 old numbers.*
 
+### Amendment 237 — **The Actions screen's groups column is resizable**
+
+Asked 1 Dec: *"make the group panel on the middle panel resizable"*. The groups column is a panel (`ACTIONS_GROUPS`,
+shell/panels.ts, setting `conductor.actionsGroupsW`, 260 px as it was, at least 180), dragged by a `Splitter` beside
+it, as the Project screen's column is; a double-click puts it back.
+
 ### Amendment 236 — **The top menu follows the left menu**
 
 Action #8, *"User menu management"*: *"The tabs on the top menu should be synced with the left menu panel. When I select

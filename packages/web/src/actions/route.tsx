@@ -22,6 +22,8 @@ import { useAgents, useJobs, useProjects } from '../lib/store.js';
 import { useRoute } from '../shell/Navigator.js';
 import { openActions, openProject } from '../shell/nav.js';
 import { liveScope, useScope } from '../shell/scope.js';
+import { ACTIONS_GROUPS, usePanel } from '../shell/panels.js';
+import { Splitter } from '../shell/Splitter.js';
 import { projClass, projectColors } from '../lib/projectColor.js';
 import { useCommand, type CommandHandle } from '../agent/endpoints.js';
 import {
@@ -495,6 +497,7 @@ function Actions() {
   // The navigator's choice (Amendment 236), or the hash's project: its Actions, or every project's under All.
   const wanted = route.id === 'actions' ? route.params['projectId'] : undefined;
   const scope = liveScope(useScope(), projects);
+  const column = usePanel(ACTIONS_GROUPS);
   const one = projects.find((p) => p.id === wanted) ?? projects.find((p) => p.id === scope);
   const colors = useMemo(() => projectColors(projects), [projects]);
   const shown = one ? [one] : projects;
@@ -572,7 +575,7 @@ function Actions() {
         <p className="ac-empty">No projects yet. Add one on Fleet.</p>
       ) : (
         <div className="ac-body">
-          <div className="ac-groups">
+          <div className="ac-groups" style={{ width: `${column.size}px` }}>
             {shown.map((p) => {
               const groups = groupsOf(p);
               return (
@@ -605,6 +608,8 @@ function Actions() {
               );
             })}
           </div>
+          {/* Its width is yours to drag (Amendment 237), as the Project screen's column is. */}
+          <Splitter orientation="vertical" grow={1} label="Resize the groups column" {...column.handle} />
           {/* Keyed by the item too, so a link to another item of the same group opens that one. */}
           {here ? (
             <GroupPane key={`${here.group.id}:${itemId ?? ''}`} project={here.project} group={here.group} agents={givable} itemId={itemId} />

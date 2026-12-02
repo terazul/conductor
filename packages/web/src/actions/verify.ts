@@ -192,6 +192,9 @@ const follows: [string, RegExp][] = [
 check('every screen follows it: Fleet, Project, Actions, Needs you, Files, Branches, Preview, Notes, Repeating, Metrics', follows.every(([f, re]) => re.test(src(f))), follows.filter(([f, re]) => !re.test(src(f))).map(([f]) => f).join());
 check('and none keeps a project picker of its own', ['../files/route.tsx', '../notes/route.tsx', '../metrics/route.tsx'].every((f) => !/aria-label="project"/.test(src(f))) && !/Choose one to see its branches/.test(src('../branches/route.tsx')));
 
+console.log('\n16 · the groups column is resizable (Amendment 237)');
+check('dragged by a splitter, as the Project screen\'s column, its width kept as a setting', /const column = usePanel\(ACTIONS_GROUPS\);/.test(src('./route.tsx')) && /<div className="ac-groups" style=\{\{ width: `\$\{column\.size\}px` \}\}>/.test(src('./route.tsx')) && /<Splitter orientation="vertical" grow=\{1\} label="Resize the groups column" \{\.\.\.column\.handle\} \/>/.test(src('./route.tsx')) && /key: 'conductor\.actionsGroupsW'/.test(src('../shell/panels.ts')) && !/\.ac-groups \{[^}]*width: 260px/.test(src('./actions.css')));
+
 console.log(
   failures === 0
     ? '\nAmendment 224 web verify: PASS — a group reads New, Active, Hold or Done from its items; an item is edited only while New or Assigned; groups by name, items in your order, dragged; given only to the project\'s own agents; the navigator lists them first, its sections alphabetical; 3 opens the screen, between Project and Agent.'
