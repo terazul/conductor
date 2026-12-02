@@ -353,8 +353,9 @@ export function actionStepNumber(block: Pick<ToolBlock, 'input' | 'summary'>): n
 
 /**
  * An Action taken up, closed or blocked: a block of its own colour, as what you typed has (Amendment 235),
- * with what the agent said it did or needs. Its chevron opens the whole Action (Action #9): its group,
- * status and priority, its description, and what was said when it was closed or blocked.
+ * folded to its one line. Its chevron opens it, and folds it again (Action #9): what the agent said it did or
+ * needs, and the whole Action, its group, status and priority, its description, and what was said when it
+ * was closed or blocked.
  */
 function ActionStepBlock({ block, step }: { block: ToolBlock; step: 'next' | 'close' | 'blocked' }) {
   const [open, setOpen] = useState(false);
@@ -363,7 +364,9 @@ function ActionStepBlock({ block, step }: { block: ToolBlock; step: 'next' | 'cl
   const said = step === 'close' ? input['summary'] : step === 'blocked' ? input['reason'] : undefined;
   const n = actionStepNumber(block);
   const detail = lookup && n !== null ? lookup(n) : null;
-  const canOpen = lookup !== null && n !== null;
+  const hasSaid = typeof said === 'string' && said.trim() !== '';
+  // Folded, it is its one line; open, what the agent said and the whole Action. Either is something to open.
+  const canOpen = (lookup !== null && n !== null) || hasSaid;
   return (
     <div className={`ag-actstep is-${step}${block.ok === false ? ' is-bad' : ''}${open ? ' is-open' : ''}`}>
       <button
@@ -378,8 +381,8 @@ function ActionStepBlock({ block, step }: { block: ToolBlock; step: 'next' | 'cl
         <span className="ag-actstep-lab">{step === 'next' ? 'Action' : step === 'close' ? '✓ Closed' : '⏸ Blocked'}</span>
         <span className="ag-actstep-text">{actionStepText(step, block)}</span>
       </button>
-      {typeof said === 'string' && said.trim() && <div className="ag-actstep-said">{said.trim()}</div>}
-      {open && canOpen && (
+      {open && hasSaid && <div className="ag-actstep-said">{(said as string).trim()}</div>}
+      {open && lookup !== null && n !== null && (
         <div className="ag-actstep-body">
           {detail ? (
             <>
