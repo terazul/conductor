@@ -44,7 +44,9 @@ import {
 } from './interaction.js';
 import { AlertCard } from './AlertCard.jsx';
 import { inScope, liveScope, useScope } from '../shell/scope.js';
-import { dismissAlert } from './alerts.js';
+import { NEEDS_ALL_KEY, allOn, useNavOrderedProjects } from '../shell/navorder.js';
+import { useSetting, writeSetting } from '../lib/settings.js';
+import { dismissAlert, needsByProject } from './alerts.js';
 import { Chevron } from '../shell/ui.js';
 import { PermissionCard } from './PermissionCard.jsx';
 import { QuestionCard, type QuestionCursor } from './QuestionCard.jsx';
@@ -108,7 +110,11 @@ function Attention() {
   const projects = useProjects();
   // The navigator's project only, or every one under All projects (Amendment 236). An alert about no project
   // (a lost connection, the fleet's budget) is everyone's, so it shows under any.
-  const scope = liveScope(useScope(), projects);
+  // Its own All projects switch (Amendment 238): on, every project's, separated per project in the
+  // navigator's order, whatever the navigator has chosen; off, the navigator's project again.
+  const allProjects = allOn(useSetting(NEEDS_ALL_KEY));
+  const ordered = useNavOrderedProjects();
+  const scope = allProjects ? null : liveScope(useScope(), projects);
   const allPending = usePending();
   const pending = useMemo(() => allPending.filter((r) => inScope(r.projectId, scope)), [allPending, scope]);
   const now = useNow(pending.length > 0);
@@ -333,11 +339,31 @@ function Attention() {
   const needs = alerts.filter((a) => !alertIsStatus(a));
   const updates = alerts.filter(alertIsStatus);
   const card = (a: Alert) => <AlertCard key={a.id} alert={a} agents={agents} projects={projects} focused={a.id === focusedAlertId} />;
+  // Every project's (Amendment 238): separated per project, in the navigator's order, each under its name.
+  const byProject = scope === null ? needsByProject(needs, ordered) : null;
   const alertCards = (
     <>
-      {needs.map(card)}
+      {byProject
+        ? byProject.map((g) => (
+            <section key={g.projectId ?? '*'} className="atn-proj">
+              <div className="atn-projhead">{g.name}</div>
+              {g.alerts.map(card)}
+            </section>
+          ))
+        : needs.map(card)}
       {updates.length > 0 && <UpdatesSection updates={updates} card={card} />}
     </>
+  );
+  const allSwitch = (
+    <button
+      type="button"
+      className={`atn-allswitch${allProjects ? ' is-on' : ''}`}
+      aria-pressed={allProjects}
+      title={allProjects ? 'Back to the project chosen in the left menu' : "Every project's, separated per project, in the left menu's order"}
+      onClick={() => writeSetting(NEEDS_ALL_KEY, allProjects ? null : 'true')}
+    >
+      All projects
+    </button>
   );
   const panel = (focusedRequest: string | null) => (
     <QueuePanel
@@ -369,6 +395,7 @@ function Attention() {
               </b>
             </span>
             {needs.length > 0 && <i className="atn-dot" />}
+            {allSwitch}
           </div>
           <div className="atn-body">
             <div className="atn-stack">{alertCards}</div>
@@ -388,6 +415,7 @@ function Attention() {
               needs you<i>/</i>
               <b>nothing</b>
             </span>
+            {allSwitch}
           </div>
           <div className="atn-body">
             <div className="atn-empty">
@@ -418,6 +446,7 @@ function Attention() {
             <i>/</i>
             <b>{focused.agentRole}</b>
           </span>
+          {allSwitch}
           <i className="atn-dot" />
           <span className="atn-tag">blocked · {formatWait(waitMs)}</span>
           <span className="atn-tag" data-mode={focused.blockMode}>

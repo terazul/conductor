@@ -16,6 +16,7 @@ import { navActionId, navId, navTree } from '../shell/navtree.js';
 import { inScope, liveScope } from '../shell/scope.js';
 import { alertTitle } from '../shell/describe.js';
 import { alertActions } from '../attention/alerts.js';
+import { needsByProject } from '../attention/alerts.js';
 import { CODEX_MODES } from '../spawn/autonomy.js';
 import { codexAutonomy } from '../spawn/engine.js';
 
@@ -194,6 +195,15 @@ check('and none keeps a project picker of its own', ['../files/route.tsx', '../n
 
 console.log('\n16 · the groups column is resizable (Amendment 237)');
 check('dragged by a splitter, as the Project screen\'s column, its width kept as a setting', /const column = usePanel\(ACTIONS_GROUPS\);/.test(src('./route.tsx')) && /<div className="ac-groups" style=\{\{ width: `\$\{column\.size\}px` \}\}>/.test(src('./route.tsx')) && /<Splitter orientation="vertical" grow=\{1\} label="Resize the groups column" \{\.\.\.column\.handle\} \/>/.test(src('./route.tsx')) && /key: 'conductor\.actionsGroupsW'/.test(src('../shell/panels.ts')) && !/\.ac-groups \{[^}]*width: 260px/.test(src('./actions.css')));
+
+console.log('\n17 · All projects on Actions and Needs you (Amendment 238)');
+const rt = src('./route.tsx');
+check('Actions has its own All projects switch, kept as a setting', /aria-pressed=\{allProjects\}/.test(rt) && /writeSetting\(ACTIONS_ALL_KEY, allProjects \? null : 'true'\)/.test(rt));
+check('on, every project\'s Actions on one page, in the left menu\'s order, each item going back to its project', /<AllActions projects=\{ordered\} agents=\{agents\} colors=\{colors\} \/>/.test(rt) && /const ordered = useNavOrderedProjects\(\);/.test(rt) && /writeSetting\(ACTIONS_ALL_KEY, null\);\s*openActions\(projectId, groupId, itemId\);/.test(rt));
+check('the left menu\'s order is the navigator\'s own', /navProjects\(projects, rawSort, rawOrder, agents, pending, spent\)/.test(src('../shell/navorder.ts')));
+const atnSrc = src('../attention/route.tsx');
+check('Needs you has the switch in every head, and its alerts go per project in that order', (atnSrc.match(/\{allSwitch\}/g) ?? []).length === 3 && /const scope = allProjects \? null : liveScope\(useScope\(\), projects\);/.test(atnSrc) && /needsByProject\(needs, ordered\)/.test(atnSrc));
+check('separated per project, in the given order, those about no project first', JSON.stringify(needsByProject([{ id: 'x', projectId: 'b' }, { id: 'y', projectId: null }, { id: 'z', projectId: 'a' }] as never, [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }]).map((g) => g.name)) === '["every project","A","B"]');
 
 console.log(
   failures === 0

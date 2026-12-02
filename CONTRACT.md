@@ -200,6 +200,19 @@ path; and precedence is `deny` > `defer` > `ask` > `allow`.
 because Amendment 148 was published first from another session. Their commit messages keep the
 old numbers.*
 
+### Amendment 238 — **All projects on Actions and Needs you, on the screen itself**
+
+Asked 2 Dec: *"On ACTIONS tab, allow me to select all projects. It will list all the ACTIONS on the same page separated
+per project in the same order as the projects on the left menu bar. Allow me to turn that off and go back to per
+project. Same thing with Needs you."* Each screen has its own **All projects** switch, a setting
+(`conductor.actionsAllProjects`, `conductor.needsAllProjects`, shell/navorder.ts), which wins over the navigator's
+choice (Amendment 236) while on, and gives it back when off. Actions, on (or with no project chosen): `AllActions`,
+every project in the navigator's order (`useNavOrderedProjects`, its `navProjects`), each with its groups and their
+items (#, name, priority, status or Blocked, agent); a project's name or an item turns the switch off and opens that
+project's Actions on it. Needs you, on: every project's requests and alerts, its alerts separated per project in
+that order (`needsByProject`, those about no project first); requests stay oldest first, the order they are answered
+in. The switch sits in each of its heads.
+
 ### Amendment 237 — **The Actions screen's groups column is resizable**
 
 Asked 1 Dec: *"make the group panel on the middle panel resizable"*. The groups column is a panel (`ACTIONS_GROUPS`,

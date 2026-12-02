@@ -15,13 +15,15 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ActionGroup, ActionItem, Agent, Project } from '@conductor/shared';
+import type { ActionGroup, ActionItem, Agent, Project, ProjectColor } from '@conductor/shared';
 import { ACTION_DESCRIPTION_MAX, ACTION_NAME_MAX } from '@conductor/shared';
 import type { ScreenDef } from '../lib/screens.js';
 import { useAgents, useJobs, useProjects } from '../lib/store.js';
 import { useRoute } from '../shell/Navigator.js';
 import { openActions, openProject } from '../shell/nav.js';
 import { liveScope, useScope } from '../shell/scope.js';
+import { ACTIONS_ALL_KEY, allOn, useNavOrderedProjects } from '../shell/navorder.js';
+import { useSetting, writeSetting } from '../lib/settings.js';
 import { ACTIONS_GROUPS, usePanel } from '../shell/panels.js';
 import { Splitter } from '../shell/Splitter.js';
 import { projClass, projectColors } from '../lib/projectColor.js';
@@ -487,6 +489,63 @@ function GroupPane({ project, group, agents, itemId }: { project: Project; group
   );
 }
 
+/**
+ * Every project's Actions on one page (Amendment 238), separated per project in the navigator's order: each
+ * project's groups, each group's items with their #, priority, status and agent. A project's name, or an
+ * item, goes back to the one-project view on it.
+ */
+function AllActions({ projects, agents, colors }: { projects: Project[]; agents: Agent[]; colors: ReadonlyMap<string, ProjectColor> }) {
+  const jobs = useJobs();
+  const back = (projectId: string, groupId?: string, itemId?: string): void => {
+    writeSetting(ACTIONS_ALL_KEY, null);
+    openActions(projectId, groupId, itemId);
+  };
+  return (
+    <div className="ac-all">
+      {projects.map((p) => {
+        const groups = groupsOf(p);
+        const labels = agentLabelMap(agents, p.id, jobs);
+        return (
+          <section key={p.id} className={`ac-allproj ${projClass(colors.get(p.id))}`}>
+            <button type="button" className="ac-phead" title={`${p.name}: this project alone`} onClick={() => back(p.id)}>
+              <b>{p.name}</b>
+              <span className="ac-quiet">{groups.length === 0 ? 'no Actions' : `${groups.length} group${groups.length === 1 ? '' : 's'}`}</span>
+            </button>
+            {groups.map((g) => (
+              <div key={g.id} className="ac-allgroup">
+                <button type="button" className="ac-allgname" onClick={() => back(p.id, g.id)} title={`Open ${g.name}`}>
+                  <b>{g.name}</b>
+                  <span className={`ac-status is-${groupBlocked(g, agents) ? 'blocked' : g.status}`}>{groupBlocked(g, agents) ? 'Blocked' : GROUP_STATUS[g.status]}</span>
+                  <span className="ac-quiet">{progress(g)}</span>
+                </button>
+                {g.items.length > 0 && (
+                  <ol className="ac-allitems">
+                    {g.items.map((i) => {
+                      const blocked = blockedWhy(i, agents);
+                      const who = agentName(labels, i.agentId);
+                      return (
+                        <li key={i.id}>
+                          <button type="button" className={`ac-allitem is-${i.status}`} onClick={() => back(p.id, g.id, i.id)} title={blocked ? `Blocked: ${blocked}` : i.description || i.name}>
+                            <span className="ac-num">#{i.number}</span>
+                            <span className="ac-allname">{i.name}</span>
+                            <span className={`ac-prio p${i.priority}`}>P{i.priority}</span>
+                            <span className={`ac-status is-${blocked ? 'blocked' : i.status}`}>{blocked ? 'Blocked' : ITEM_STATUS[i.status]}</span>
+                            {who && <span className="ac-who">{who}</span>}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
+              </div>
+            ))}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
 function Actions() {
   const projects = useProjects();
   const agents = useAgents();
@@ -498,7 +557,11 @@ function Actions() {
   const wanted = route.id === 'actions' ? route.params['projectId'] : undefined;
   const scope = liveScope(useScope(), projects);
   const column = usePanel(ACTIONS_GROUPS);
-  const one = projects.find((p) => p.id === wanted) ?? projects.find((p) => p.id === scope);
+  // The screen's own All projects switch (Amendment 238): on, every project's Actions on one page, whatever
+  // the navigator has chosen; off, the navigator's project again.
+  const allProjects = allOn(useSetting(ACTIONS_ALL_KEY));
+  const ordered = useNavOrderedProjects();
+  const one = allProjects ? undefined : (projects.find((p) => p.id === wanted) ?? projects.find((p) => p.id === scope));
   const colors = useMemo(() => projectColors(projects), [projects]);
   const shown = one ? [one] : projects;
   const groupId = route.id === 'actions' ? route.params['groupId'] : undefined;
@@ -526,6 +589,15 @@ function Actions() {
         <span className="ui-crumb">
           <b>actions</b>
         </span>
+        <button
+          type="button"
+          className={`ac-btn ac-allswitch${allProjects ? ' is-on' : ''}`}
+          aria-pressed={allProjects}
+          title={allProjects ? 'Back to the project chosen in the left menu' : 'Every project\'s Actions on one page, in the left menu\'s order'}
+          onClick={() => writeSetting(ACTIONS_ALL_KEY, allProjects ? null : 'true')}
+        >
+          All projects
+        </button>
         {/* Whose: the navigator says (Amendment 236). */}
         <span className="ac-quiet">{one ? one.name : 'all projects'}</span>
         {!one && (
@@ -571,7 +643,9 @@ function Actions() {
         <Notice cmd={cmd} />
       </div>
 
-      {projects.length === 0 ? (
+      {projects.length > 0 && !one ? (
+        <AllActions projects={ordered} agents={agents} colors={colors} />
+      ) : projects.length === 0 ? (
         <p className="ac-empty">No projects yet. Add one on Fleet.</p>
       ) : (
         <div className="ac-body">
