@@ -716,13 +716,21 @@ export function markRestored(db: Db, jobId: string): void {
 /**
  * The cards (alerts.ts lists them with the rest). `finished`: the newest offer per job, while
  * that job is still there and `done` — a job that runs again asks again when it next finishes,
- * and one that was removed has nothing left to merge from here. `merged`: every one, until
- * dismissed. A finish still running has no card yet.
+ * and one that was removed has nothing left to merge from here. `merged`: the newest of each job,
+ * until dismissed (Amendment 239): an agent whose when-done steps run after every turn merged dozens of
+ * times, and every one was a card; the newest says where its branch stands now. A finish still running has no card yet.
  */
 export function finishAlerts(db: Db): Alert[] {
   const all = rows<FinishRow>(db.prepare('SELECT * FROM job_finishes WHERE state IS NULL ORDER BY id ASC').all());
   const newest = new Map<string, number>();
   for (const r of all) if (r.kind === 'offer') newest.set(r.job_id, r.id);
+  // And the newest merge of each job (Amendment 239): one card per job, not one per turn. Newest of every
+  // merge, dismissed or not, so dismissing it puts the job's away rather than bringing back the one before.
+  const newestMerge = new Map(
+    rows<{ job_id: string; id: number }>(
+      db.prepare("SELECT job_id, MAX(id) AS id FROM job_finishes WHERE kind <> 'offer' GROUP BY job_id").all(),
+    ).map((r) => [r.job_id, r.id]),
+  );
   const out: Alert[] = [];
   for (const r of all) {
     const steps = parseSteps(r.steps);
@@ -750,6 +758,7 @@ export function finishAlerts(db: Db): Alert[] {
         ...(r.why ? { detail: r.why } : {}),
       });
     } else {
+      if (newestMerge.get(r.job_id) !== r.id) continue;
       const cleaned = r.cleaned === 1;
       out.push({
         id: `merged:${r.id}`,

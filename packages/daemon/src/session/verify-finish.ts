@@ -448,6 +448,19 @@ async function main(): Promise<void> {
   check('and job_finishes’ steps, stopped_at, test_output, state, current_step, restored_at', ['steps', 'stopped_at', 'test_output', 'state', 'current_step', 'restored_at'].every((c) => colsOf('job_finishes').includes(c)), colsOf('job_finishes').join());
   const oldCard = finishAlerts(old).find((a) => a.jobId === 'job_old');
   check('an Amendment 144 row still reads as its card, with no steps', oldCard?.kind === 'merged' && oldCard.cause === 'merged and cleaned up' && oldCard.steps === undefined, JSON.stringify(oldCard));
+  // One card per job (Amendment 239): an agent whose steps run after every turn merged dozens of times.
+  const merge = (job: string, at: string, cause: string | null): void => {
+    old.prepare(
+      `INSERT INTO job_finishes (job_id, project_id, kind, branch, target, ahead, agent_ids, at, stopped_at)
+       VALUES (?, 'prj_old', 'merged', 'b', 'main', 1, '[]', ?, ?)`,
+    ).run(job, at, cause);
+  };
+  merge('job_many', '2026-01-02T00:00:00.000Z', 'push');
+  merge('job_many', '2026-01-03T00:00:00.000Z', 'push');
+  merge('job_many', '2026-01-04T00:00:00.000Z', null);
+  const many = finishAlerts(old).filter((a) => a.jobId === 'job_many');
+  check('a job that merged after every turn has one card, its newest', many.length === 1 && many[0]!.since === '2026-01-04T00:00:00.000Z', JSON.stringify(many.map((a) => a.since)));
+  check('and every other job keeps its own', finishAlerts(old).some((a) => a.jobId === 'job_old'));
   check('recorded once: migrate again does nothing', (() => { migrate(old); return (old.prepare(`SELECT COUNT(*) AS n FROM _migrations WHERE name = '390_finish_steps.sql'`).get() as { n: number }).n === 1; })());
   old.close();
 

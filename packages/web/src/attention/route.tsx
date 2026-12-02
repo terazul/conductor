@@ -22,7 +22,7 @@ import type { Alert, Decision, PendingRequest } from '@conductor/shared';
 import { alertIsStatus } from '@conductor/shared';
 import type { NavParams } from '../lib/nav.js';
 import type { ScreenDef } from '../lib/screens.js';
-import { currentRoute, onNavigate } from '../lib/nav.js';
+import { currentRoute, onNavigate, useNavParams } from '../lib/nav.js';
 import { useAgents, useAlerts, usePending, useProjects } from '../lib/store.js';
 import './attention.css';
 
@@ -80,8 +80,8 @@ function isTextField(el: EventTarget | null): boolean {
  * Status alerts, after what needs you (Amendment 234): a merge, a finish offered, a budget warning. Folded to a
  * line until opened, with "dismiss all" to clear them in one go.
  */
-function UpdatesSection({ updates, card }: { updates: Alert[]; card: (a: Alert) => React.ReactNode }) {
-  const [open, setOpen] = useState(false);
+function UpdatesSection({ updates, card, startOpen = false }: { updates: Alert[]; card: (a: Alert) => React.ReactNode; startOpen?: boolean }) {
+  const [open, setOpen] = useState(startOpen);
   const [busy, setBusy] = useState(false);
   return (
     <section className="atn-updates">
@@ -114,7 +114,9 @@ function Attention() {
   // navigator's order, whatever the navigator has chosen; off, the navigator's project again.
   const allProjects = allOn(useSetting(NEEDS_ALL_KEY));
   const ordered = useNavOrderedProjects();
-  const scope = allProjects ? null : liveScope(useScope(), projects);
+  // useScope every render, switch on or off: a hook called only sometimes breaks React's order (Amendment 239's bug).
+  const chosen = liveScope(useScope(), projects);
+  const scope = allProjects ? null : chosen;
   const allPending = usePending();
   const pending = useMemo(() => allPending.filter((r) => inScope(r.projectId, scope)), [allPending, scope]);
   const now = useNow(pending.length > 0);
@@ -122,6 +124,9 @@ function Attention() {
   const allAlerts = useAlerts();
   const alerts = useMemo(() => allAlerts.filter((a) => a.projectId === null || inScope(a.projectId, scope)), [allAlerts, scope]);
   const agents = useAgents();
+  // What waits in projects not shown (Amendment 239), and whether the top bar's "N updates" brought us here.
+  const elsewhere = allPending.length - pending.length + (allAlerts.length - alerts.length);
+  const showUpdates = useNavParams('attention')['updates'] === '1';
 
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [focusedAlertId, setFocusedAlertId] = useState<string | null>(null);
@@ -351,7 +356,7 @@ function Attention() {
             </section>
           ))
         : needs.map(card)}
-      {updates.length > 0 && <UpdatesSection updates={updates} card={card} />}
+      {updates.length > 0 && <UpdatesSection key={showUpdates ? 'open' : 'shut'} updates={updates} card={card} startOpen={showUpdates} />}
     </>
   );
   const allSwitch = (
@@ -420,11 +425,16 @@ function Attention() {
           <div className="atn-body">
             <div className="atn-empty">
               <b>Queue clear</b>
-              <p>No agent is waiting on a human.</p>
-              <p style={{ fontSize: 'var(--fs-md)' }}>
-                Replay the two blocked agents with{' '}
-                <code>VITE_FIXTURE=permission-requests</code>.
-              </p>
+              <p>No agent is waiting on a human{scope !== null ? ' in this project' : ''}.</p>
+              {/* Something waits elsewhere: say so, rather than a page that reads empty (Amendment 239). */}
+              {elsewhere > 0 && (
+                <p>
+                  {elsewhere} {elsewhere === 1 ? 'thing' : 'things'} in other projects.{' '}
+                  <button type="button" className="atn-allswitch" onClick={() => writeSetting(NEEDS_ALL_KEY, 'true')}>
+                    show all projects
+                  </button>
+                </p>
+              )}
             </div>
           </div>
         </div>
