@@ -200,6 +200,15 @@ path; and precedence is `deny` > `defer` > `ask` > `allow`.
 because Amendment 148 was published first from another session. Their commit messages keep the
 old numbers.*
 
+### Amendment 243 — **Sort Actions by #, name, status or priority**
+
+Asked 3 Dec: *"on Actions, allow me to sort by id, by name, by status or by priority"*. A **sort** menu in the
+Actions head (`ITEM_SORTS`, setting `conductor.actionsSort`): **order**, the default, your order, which an agent works
+them in; **#**; **name** (as people read them); **status** (active, assigned, new, hold, closed); **priority** (P1
+first). Ties go by #. It sorts each group's items, on one project's page and on All projects (`sortItems`); it is
+only how they are shown, so dragging, which changes your order, is offered only under **order**, its grip with it.
+Checked in a browser on the live Actions.
+
 ### Amendment 242 — **All projects on the Project screen too**
 
 Asked 3 Dec: *"On projects top menu, let me select 'All Projects' there as well, like I can do in Actions."* The

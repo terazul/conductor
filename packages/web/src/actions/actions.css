@@ -556,3 +556,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* The sort menu (Amendment 243). */
+.ac-sortlab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

@@ -154,3 +154,40 @@ export function addTarget(projects: readonly Pick<Project, 'id'>[], shown: reado
   if (chosen && projects.some((p) => p.id === chosen)) return chosen;
   return shown.length === 1 ? shown[0]!.id : null;
 }
+
+// ── sorting the items (Amendment 243) ───────────────────────────────────────
+/*
+ * How the screen lists a group's items: in your order (the default, and the order an agent works them in,
+ * which drag changes), or by #, name, status or priority. Only how they are shown: an agent still takes them
+ * in your order.
+ */
+
+export type ItemSort = 'order' | 'number' | 'name' | 'status' | 'priority';
+export const ITEM_SORTS: readonly { id: ItemSort; label: string }[] = [
+  { id: 'order', label: 'order' },
+  { id: 'number', label: '#' },
+  { id: 'name', label: 'name' },
+  { id: 'status', label: 'status' },
+  { id: 'priority', label: 'priority' },
+];
+export const ACTIONS_SORT_KEY = 'conductor.actionsSort';
+
+/** A stored sort, or your order for anything else. */
+export function itemSort(raw: string | null): ItemSort {
+  return ITEM_SORTS.some((s) => s.id === raw) ? (raw as ItemSort) : 'order';
+}
+
+/** What is being worked on first, then what is waiting, then what is put aside, then what is done. */
+const STATUS_RANK: Record<ActionStatus, number> = { active: 0, assigned: 1, new: 2, hold: 3, closed: 4 };
+
+/** The items in that sort. Ties go by #, so a sort is the same every time. */
+export function sortItems<I extends Pick<ActionItem, 'number' | 'name' | 'status' | 'priority'>>(items: readonly I[], sort: ItemSort): I[] {
+  if (sort === 'order') return [...items];
+  const by: Record<Exclude<ItemSort, 'order'>, (a: I, b: I) => number> = {
+    number: (a, b) => a.number - b.number,
+    name: (a, b) => byName.compare(a.name, b.name) || a.number - b.number,
+    status: (a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status] || a.number - b.number,
+    priority: (a, b) => a.priority - b.priority || a.number - b.number,
+  };
+  return [...items].sort(by[sort]);
+}
