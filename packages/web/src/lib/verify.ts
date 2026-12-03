@@ -1222,7 +1222,8 @@ console.log('\n28 · every Fleet card opens its project, and the Project screen 
   check('a card opens its Project screen, blocked or not', /^const open = \(\) => openProject\(project\.id\);$/.test(open), open);
   check('and never sends you to Needs you instead', !/openAttention/.test(card));
   const projectScreen = readFileSync(new URL('../fleet/project.tsx', import.meta.url), 'utf8');
-  check('the Project screen draws no projects list', !/ProjectListRow/.test(projectScreen) && !/projects\.map\(/.test(projectScreen));
+  // Its one-project page draws none; its All projects page (Amendment 242) lists every project, by request.
+  check('the Project screen draws no projects list beside a project', !/ProjectListRow/.test(projectScreen) && (projectScreen.match(/projects\.map\(/g) ?? []).length === 1 && projectScreen.indexOf('projects.map(') > projectScreen.indexOf('function AllProjectsPage') && projectScreen.indexOf('projects.map(') < projectScreen.indexOf('export function ProjectScreen'));
   check('and no "+" in its column head', !/pj-coladd/.test(projectScreen));
   check("its column heads with the project's name", /<span className="pj-colname"[^>]*>\s*\{project\.name\}/.test(projectScreen));
   check(
@@ -3536,7 +3537,7 @@ await (async () => {
   check('…and the agent picker is given each agent\'s job', /noteAgents\(projects, projectId, jobOf\)/.test(route) && /jobWords\(job\)/.test(route));
   check('each group opens its project, under its colour bar', /className=\{`nt-group \$\{projClass\(colors\.get\(project\.id\)\)\}`\}/.test(route) && /onClick=\{\(\) => openProject\(project\.id\)\}/.test(route));
   const css = src('../notes/notes.css') + src('../fleet/fleet.css').slice(src('../fleet/fleet.css').indexOf('.fl-note-agent'));
-  check('…drawn in tokens only, the bar a bar and never a fill', !/#[0-9a-fA-F]{3,8}\b/.test(css.replace(/\/\*[\s\S]*?\*\//g, '')) && /\.nt-ghead \{[^}]*box-shadow: inset 4px 0 0 var\(--proj, var\(--line2\)\);/.test(css) && !/background:[^;]*--proj/.test(css));
+  check('…drawn in tokens only, the bar a bar and never a fill', !/#[0-9a-fA-F]{3,8}\b/.test(css.replace(/\/\*[\s\S]*?\*\//g, '')) && /\.nt-ghead \{[^}]*box-shadow: inset 4px 0 0 var\(--proj, var\(--line2\)\);/.test(css) && !/background:[^;]*--proj(?!-)/.test(css));
 })();
 
 console.log('\n61 · the message box says, across its top in its project\'s colour, which project and agent it writes to (Amendment 215)');
@@ -3768,7 +3769,7 @@ await (async () => {
   const css = src('../repeating/repeating.css') + fleet.slice(fleet.indexOf('/* Amendment 216'), fleet.indexOf('.fl-from {')) +
     agentCss.slice(agentCss.indexOf('/* A message that repeats (Amendment 216)'), agentCss.indexOf('/* ── ⏸ pause until a time'));
   check('drawn in tokens only, the group\'s bar a bar and never a fill', css.length > 2000 && !/#[0-9a-fA-F]{3,8}\b/.test(css.replace(/\/\*[\s\S]*?\*\//g, '')) &&
-    /\.rp-ghead \{[^}]*box-shadow: inset 4px 0 0 var\(--proj, var\(--line2\)\);/.test(css) && !/background:[^;]*--proj/.test(css));
+    /\.rp-ghead \{[^}]*box-shadow: inset 4px 0 0 var\(--proj, var\(--line2\)\);/.test(css) && !/background:[^;]*--proj(?!-)/.test(css));
   const themes = themeTokens();
   const pairs: [string, string][] = [['ink', 'bg'], ['ink2', 'bg'], ['ink2', 'bg2'], ['ink', 'surf3'], ['ink', 'well'], ['ink', 'surf'], ['ink2', 'surf'], ['ink3', 'bg'], ['ink3', 'bg2']];
   let worst = { ratio: Infinity, at: '' };

@@ -27,6 +27,8 @@ export function useNavOrderedProjects(): Project[] {
  */
 export const ACTIONS_ALL_KEY = 'conductor.actionsAllProjects';
 export const NEEDS_ALL_KEY = 'conductor.needsAllProjects';
+/** The Project screen's (Amendment 242). */
+export const PROJECTS_ALL_KEY = 'conductor.projectAllProjects';
 
 export function allOn(raw: string | null): boolean {
   return raw === 'true';
