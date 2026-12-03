@@ -62,7 +62,7 @@ export type AlertAction =
    * An agent that stopped with an Action still Active (Amendment 230): tell it to carry on with it,
    * or put it on hold and tell it to go on to its next.
    */
-  | { id: 'action_carry_on'; agentId: string; number: number }
+  | { id: 'action_carry_on'; projectId: string; itemId: string; number: number; ready: boolean }
   | { id: 'action_hold'; agentId: string; projectId: string; itemId: string; number: number }
   /** A blocked Action (Amendment 231): you gave it what it needed, so off hold, and its agent is told. */
   | { id: 'action_unhold'; projectId: string; itemId: string; number: number }
@@ -204,11 +204,15 @@ export function alertActions(alert: Alert, agents: readonly Agent[]): AlertActio
       ];
     }
 
+    case 'action_ready':
+      if (!first || alert.actionNumber === undefined || !alert.actionItemId || !alert.projectId) return [...open, dismiss];
+      return [{ id: 'action_carry_on', projectId: alert.projectId, itemId: alert.actionItemId, number: alert.actionNumber, ready: true }, ...open, dismiss];
+
     case 'action_stalled':
       // Stopped mid-Action (Amendment 230): its reason is on the card. Carry on, or hold that one and go on.
       if (!first || alert.actionNumber === undefined || !alert.actionItemId || !alert.projectId) return [...open, dismiss];
       return [
-        { id: 'action_carry_on', agentId: first.id, number: alert.actionNumber },
+        { id: 'action_carry_on', projectId: alert.projectId, itemId: alert.actionItemId, number: alert.actionNumber, ready: false },
         { id: 'action_hold', agentId: first.id, projectId: alert.projectId, itemId: alert.actionItemId, number: alert.actionNumber },
         ...open,
         dismiss,

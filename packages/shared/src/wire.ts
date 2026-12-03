@@ -78,6 +78,13 @@ export const ACTION_STATUSES: readonly ActionStatus[] = ['new', 'assigned', 'act
  */
 export type ActionGroupStatus = 'new' | 'active' | 'hold' | 'done';
 
+/** An Action owner without a live turn or an automatic start already queued. */
+export function actionAgentIdle(status: AgentStatus): boolean {
+  return status === 'done' || status === 'failed' || status === 'stopped' || status === 'paused';
+}
+
+export type ActionDependencies = number[] | 'group';
+
 /** One thing to do (Amendment 224). */
 export interface ActionItem {
   id: string;
@@ -98,6 +105,8 @@ export interface ActionItem {
    * blocked item is on hold, so its agent went on to its next; it reads as Blocked until it comes off hold.
    */
   blockedReason?: string;
+  dependencies?: ActionDependencies;
+  waitingOn?: number[];
   createdAt: string;
   updatedAt: string;
 }
@@ -984,7 +993,8 @@ export type AlertKind =
    * An agent said it is blocked on one of its Actions (Amendment 231, `action_blocked`): it put it on hold
    * and went on, and needs you. `detail` is what it needs. Clears when the item comes off hold.
    */
-  | 'action_blocked';
+  | 'action_blocked'
+  | 'action_ready';
 
 /**
  * Alerts that are status, not a call for you (Amendment 234): a job merged by its when-done steps (even one

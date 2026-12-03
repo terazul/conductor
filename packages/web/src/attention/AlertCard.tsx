@@ -14,8 +14,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { WHEN_DONE_LABELS, providerBudgetLabel, type Agent, type Alert, type AlertKind, type Project } from '@conductor/shared';
-import { checkOutageNow, restoreFolder, retryNowAgent, sendMessage, stopRetryingAgent, stopWaitingOutage, useCommand } from '../agent/endpoints.js';
-import { patchItem } from '../actions/endpoints.js';
+import { checkOutageNow, restoreFolder, retryNowAgent, stopRetryingAgent, stopWaitingOutage, useCommand } from '../agent/endpoints.js';
+import { patchItem, startItem } from '../actions/endpoints.js';
 import { navigate } from '../lib/nav.js';
 import { openBranches } from '../shell/nav.js';
 import { alertTitle, isOutage, reconnectLine, retryHead, retryHint } from '../shell/describe.js';
@@ -54,7 +54,8 @@ const KIND: Record<AlertKind, { label: string; tone: string }> = {
   note_due: { label: 'Note due', tone: 'var(--need)' },
   blocked_dep: { label: 'Waiting', tone: 'var(--need)' },
   handoff_held: { label: 'Not handed off', tone: 'var(--need)' },
-  action_stalled: { label: 'Blocked: agent stopped', tone: 'var(--need)' },
+  action_stalled: { label: 'Stalled: session ended', tone: 'var(--need)' },
+  action_ready: { label: 'Action ready', tone: 'var(--need)' },
   action_blocked: { label: 'Blocked', tone: 'var(--need)' },
   reconnecting: { label: 'Reconnecting', tone: 'var(--need)' },
   budget_over: { label: 'Over its daily budget', tone: 'var(--need)' },
@@ -166,11 +167,7 @@ export function AlertCard({ alert, agents, projects, focused, onAgentScreen = fa
         void cmd.run('Dismissing', () => dismissAlert(alert.id));
         return;
       case 'action_carry_on':
-        void cmd.run(
-          'Telling it to carry on',
-          () => sendMessage(a.agentId, { text: `Carry on with Action #${a.number}: call action_next, finish it, then action_close with its # and what you did. If you cannot finish it, say exactly what you need from me.` }),
-          SENT,
-        );
+        void cmd.run(`${a.ready ? 'Starting' : 'Resuming'} #${a.number}`, () => startItem(a.projectId, a.itemId), SENT);
         return;
       case 'action_unhold':
         // Off hold clears it as blocked, and the daemon tells its agent (Amendment 229).
@@ -505,7 +502,7 @@ function labelOf(a: AlertAction): string {
     case 'branches':
       return 'open Branches';
     case 'action_carry_on':
-      return `tell it to carry on with #${a.number}`;
+      return `${a.ready ? 'Start' : 'Resume'} #${a.number}`;
     case 'action_hold':
       return `hold #${a.number} and go on`;
     case 'action_unhold':
@@ -528,7 +525,7 @@ function titleOf(a: AlertAction): string | undefined {
     case 'dismiss':
       return 'Put it away. It comes back only if this happens again.';
     case 'action_carry_on':
-      return 'Send it a message to go on with this Action, or say what it needs from you';
+      return 'Open a session for this Action with its assigned agent';
     case 'action_hold':
       return 'Put this Action on hold, so its group goes on without it, and tell the agent to take its next one';
     case 'action_unhold':

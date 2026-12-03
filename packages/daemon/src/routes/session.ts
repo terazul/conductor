@@ -836,9 +836,9 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
   app.post<Gid>('/api/projects/:projectId/actions/groups/:groupId/items', async (req, reply) =>
     acting(reply, req.params.projectId, () => {
       const g = groupIn(req.params.projectId, req.params.groupId);
-      const item = addActionItem(db, g.id, (req.body ?? {}) as { name?: unknown; description?: unknown; priority?: unknown });
+      const item = addActionItem(db, g.id, (req.body ?? {}) as { name?: unknown; description?: unknown; priority?: unknown; dependencies?: unknown });
       // Added to a group given to an agent, it is that agent's at once: told, so one that had finished picks it up.
-      const told = item.agentId ? nudge(req.params.projectId, item.agentId, g, `The user added #${item.number} ${item.name} to the Action group "${g.name}", which is yours.`) : null;
+      const told = item.agentId && !item.waitingOn?.length ? nudge(req.params.projectId, item.agentId, g, `The user added #${item.number} ${item.name} to the Action group "${g.name}", which is yours.`, item.number) : null;
       return reply.code(201).send({ item, ...(told ?? {}), project: sendProject(req.params.projectId) });
     }),
   );
@@ -854,7 +854,7 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
       }
       // Off hold and back with an agent: told, as a new one is.
       if (was.status === 'hold' && item.status === 'assigned' && item.agentId) {
-        nudge(req.params.projectId, item.agentId, getActionGroup(db, item.groupId)!, `The user took #${item.number} ${item.name} off hold.`);
+        nudge(req.params.projectId, item.agentId, getActionGroup(db, item.groupId)!, `The user took #${item.number} ${item.name} off hold.`, item.number);
       }
       return { item, project: sendProject(req.params.projectId) };
     }),
@@ -890,7 +890,7 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
       const i = itemIn(req.params.projectId, req.params.itemId);
       const item = reopenActionItem(db, i.id);
       // Its group's agent takes it back: told so, as when the group was given (Amendment 224).
-      if (item.agentId) give(item.agentId, `The user reopened #${item.number} ${item.name}, which you closed. Call action_next to work on it again.`);
+      if (item.agentId && !item.waitingOn?.length) give(item.agentId, `The user reopened #${item.number} ${item.name}, which you closed. Call action_next to work on it again.`, item.number);
       return { item, project: sendProject(req.params.projectId) };
     }),
   );
@@ -899,11 +899,11 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
    * is working on one of its Actions now, when its next action_next finds it anyway, or the group is held.
    * Without this an agent that had finished its group, told "nothing left", never heard of the new one.
    */
-  const nudge = (projectId: string, agentId: string, group: ActionGroup, what: string) => {
-    if (group.held) return null;
+  const nudge = (projectId: string, agentId: string, group: ActionGroup, what: string, number?: number) => {
+    if (group.held || group.items.find((i) => i.number === number)?.waitingOn?.length) return null;
     const busy = projectActions(db, projectId).some((g) => g.items.some((i) => i.agentId === agentId && i.status === 'active'));
     if (busy) return null;
-    return give(agentId, `${what} Call action_next for it, do it, then action_close with its # and what you did.`);
+    return give(agentId, `${what} Call action_next for it, do it, then action_close with its # and what you did.`, number);
   };
   /**
    * Something of an agent's was put on hold (Amendment 230): it goes on to its next Action rather than
@@ -913,13 +913,13 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
   const carryOn = (projectId: string, agentId: string, what: string) => {
     const groups = projectActions(db, projectId);
     if (groups.some((g) => !g.held && g.items.some((i) => i.agentId === agentId && i.status === 'active'))) return null;
-    if (!groups.some((g) => !g.held && g.items.some((i) => i.agentId === agentId && i.status === 'assigned'))) return null;
+    if (!groups.some((g) => !g.held && g.items.some((i) => i.agentId === agentId && i.status === 'assigned' && !i.waitingOn?.length))) return null;
     return give(agentId, `${what} Call action_next for your next one, do it, then action_close with its # and what you did.`);
   };
   /** Sent now, or when its turn ends; refused only where a message would be (its folder gone). */
-  const give = (agentId: string, text: string): { told: 'sent' | 'when done' | 'not told'; detail?: string } => {
+  const give = (agentId: string, text: string, number?: number): { told: 'sent' | 'when done' | 'not told'; detail?: string } => {
     try {
-      return { told: sup.giveActions(agentId, text) };
+      return { told: sup.giveActions(agentId, text, number) };
     } catch (err) {
       return { told: 'not told', detail: err instanceof Error ? err.message : String(err) };
     }
@@ -932,10 +932,14 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
       if (agent.status === 'stopped') throw new ActionError(`${agent.role} was stopped: it cannot take work`, 409);
       if ((typeof body.groupId === 'string') === (typeof body.itemId === 'string')) throw new ActionError('send groupId or itemId, one of them');
       let text: string;
+      let number: number | undefined;
+      let ready: boolean;
       if (typeof body.groupId === 'string') {
         const g = groupIn(req.params.projectId, body.groupId);
         assignActions(db, agent.id, { groupId: g.id });
-        const open = getActionGroup(db, g.id)!.items.filter((i) => i.agentId === agent.id && i.status !== 'closed').length;
+        const items = getActionGroup(db, g.id)!.items.filter((i) => i.agentId === agent.id && i.status !== 'closed');
+        const open = items.length;
+        ready = !g.held && items.some((i) => (i.status === 'assigned' || i.status === 'active') && !i.waitingOn?.length);
         text =
           `The user gave you the Action group "${g.name}" (${open} to do), in this project's Actions. Work through it in ` +
           'order: call action_next for the first, do it, then call action_close with its # and what you did. Repeat until ' +
@@ -943,9 +947,19 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
       } else {
         const i = itemIn(req.params.projectId, body.itemId as string);
         assignActions(db, agent.id, { itemId: i.id });
+        number = i.number;
+        ready = !getActionGroup(db, i.groupId)?.held && !i.waitingOn?.length;
         text = `The user gave you an Action: #${i.number} ${i.name}. Call action_next for what it asks, do it, then call action_close with number ${i.number} and what you did.`;
       }
-      return { ...give(agent.id, text), project: sendProject(req.params.projectId) };
+      return { ...(ready ? give(agent.id, text, number) : { told: 'not told', detail: 'Waiting for Action dependencies.' }), project: sendProject(req.params.projectId) };
+    }),
+  );
+  app.post<Iid>('/api/projects/:projectId/actions/items/:itemId/start', async (req, reply) =>
+    acting(reply, req.params.projectId, () => {
+      const item = itemIn(req.params.projectId, req.params.itemId);
+      if (!item.agentId) throw new ActionError('Give this Action to an agent first.', 409);
+      sup.startAction(item.agentId, item.number);
+      return { project: sendProject(req.params.projectId) };
     }),
   );
   app.post<Pid>('/api/projects/:projectId/actions/unassign', async (req, reply) =>

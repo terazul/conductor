@@ -174,13 +174,13 @@ function due(db: Db, now: number): ScheduledMessage[] {
 }
 
 /** The oldest message waiting for this agent's turn to end as `done`, or null (Amendment 157). */
-export function nextWhenDone(db: Db, agentId: string): ScheduledMessage | null {
+export function nextWhenDone(db: Db, agentId: string): (ScheduledMessage & { synthetic: boolean }) | null {
   const r = db
     .prepare(
       "SELECT * FROM scheduled_messages WHERE agent_id = ? AND trigger = 'done' AND error IS NULL ORDER BY created_at, id LIMIT 1",
     )
     .get(agentId) as Row | undefined;
-  return r ? toMessage(r) : null;
+  return r ? { ...toMessage(r), synthetic: r.synthetic === 1 } : null;
 }
 
 /** One row, or null. */

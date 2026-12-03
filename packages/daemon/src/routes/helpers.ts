@@ -23,6 +23,7 @@
 
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { SEND_BACKS_MAX } from '@conductor/shared';
+import { ACTION_DECISION_INSTRUCTIONS } from '../session/actions.js';
 import { supervisor } from '../session/supervisor.js';
 
 interface RpcRequest {
@@ -133,9 +134,8 @@ export const MCP_TOOLS = [
     name: ACTION_NEXT,
     description:
       "Your next Action: the next thing the user gave you to do in this project's Actions, with its # and what it asks. " +
-      'It is marked active. Do it, then call action_close with its # and what you did. If you cannot finish it without ' +
-      'the user, call action_blocked instead of leaving it active. Call action_next again for the one after; when it ' +
-      'says there is nothing left, you are done.',
+      'It is marked active. Do it, then call action_close with its # and what you did. Call action_next again for the one after, until it says there is nothing left. ' +
+      ACTION_DECISION_INSTRUCTIONS,
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -157,8 +157,9 @@ export const MCP_TOOLS = [
     description:
       'Say you are blocked on one of your Actions: you cannot finish it without the user (access or a password, a ' +
       'decision, something only they can set up, like a DNS record). It goes on hold and shows as Blocked to the ' +
-      'user with your reason, and you go on: call action_next for your next one. Never end your turn with an Action ' +
-      'left active because you are stuck; block it.',
+      'user in Needs You with your reason, and you go on: call action_next for your next one. For a decision, write ' +
+      'the exact question, including choices and consequences when known. Use this when setting the Action aside. ' +
+      'If waiting for an immediate answer to continue, use the structured question tool instead.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -342,7 +343,9 @@ export function callTool(agentId: string, name: string, args: Record<string, unk
       const next = supervisor().actionNext(agentId);
       if (next.kind === 'none') {
         return text(
-          next.held.length > 0
+          next.waiting?.length
+            ? `No Action is ready. Waiting on ${next.waiting.map((n) => `#${n}`).join(', ')}.`
+            : next.held.length > 0
             ? `Nothing to do now: ${next.held.join(' and ')} ${next.held.length === 1 ? 'is' : 'are'} on hold. End your turn.`
             : 'Nothing left: every Action given to you is closed. Say what you did, then end your turn.',
         );
@@ -351,7 +354,7 @@ export function callTool(agentId: string, name: string, args: Record<string, unk
       return text(
         `${again ? 'Still active' : 'Now active'}: #${item.number} ${item.name} (group ${group}, priority ${item.priority}).\n\n` +
           `${item.description || 'No description: the name is the whole of it.'}\n\n` +
-          `When it is done, call action_close with number ${item.number} and what you did.`,
+          `When it is done, call action_close with number ${item.number} and what you did.\n\n${ACTION_DECISION_INSTRUCTIONS}`,
       );
     }
     if (name === ACTION_CLOSE) {
