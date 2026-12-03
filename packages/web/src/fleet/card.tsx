@@ -824,7 +824,7 @@ export function ProjectCard({
         )}
         <span
           className="fl-card-spend"
-          title="Spent by this project's agents today, this month, and since Conductor started counting. Removing an agent or a job keeps it."
+          title={`${spend.today}${spend.month ? ` · ${spend.month}` : ''} · ${spend.total}. Spent by this project's agents today, this month, and since Conductor started counting. Removing an agent or a job keeps it.`}
         >
           {spend.today}
           {spend.month && ` · ${spend.month}`} · {spend.total}

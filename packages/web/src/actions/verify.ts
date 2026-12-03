@@ -178,7 +178,7 @@ const navTs = src('../shell/nav.ts');
 check('opening a project or its agent anywhere selects it in the navigator', /if \(patch\.projectId\) setScope\(patch\.projectId\);/.test(navTs));
 check('choosing in the navigator keeps the screen you are on, now on that project', /export function selectProject\(/.test(navTs) && /PROJECT_PARAM_SCREENS: readonly string\[\] = \['project', 'actions', 'files', 'branches'\]/.test(navTs) && /SCOPE_SCREENS: readonly string\[\] = \['fleet', 'attention', 'preview', 'metrics', 'notes', 'repeating'\]/.test(navTs));
 const navTsx = src('../shell/Navigator.tsx');
-check('the navigator has All projects first, and a project\'s name selects it', /All projects<\/span>/.test(navTsx) && /onClick=\{\(\) => selectProject\(null, route, agents\)\}/.test(navTsx) && /onSelect=\{\(\) => selectProject\(p\.id, route, agents\)\}/.test(navTsx));
+check('the navigator has All projects first, and a project\'s name selects it', /'✓ All projects' : 'All projects'\}<\/span>/.test(navTsx) && /onClick=\{\(\) => selectProject\(null, route, agents\)\}/.test(navTsx) && /onSelect=\{\(\) => selectProject\(p\.id, route, agents\)\}/.test(navTsx));
 const follows: [string, RegExp][] = [
   ['../fleet/fleet.tsx', /\.filter\(\(p\) => inScope\(p\.id, scope\)\)/],
   ['../fleet/project.tsx', /known\(scope \?\? undefined\)/],
@@ -208,6 +208,15 @@ check('separated per project, in the given order, those about no project first',
 console.log('\n18 · "N updates" opens them, and an empty page says what waits elsewhere (Amendment 239)');
 check('the top bar\'s N updates opens Needs you on every project, its Updates open', /function openUpdates\(\): void \{\s*writeSetting\(NEEDS_ALL_KEY, 'true'\);\s*navigate\('attention', \{ updates: '1' \}\);/.test(src('../shell/shell.tsx')) && /onClick=\{openUpdates\}/.test(src('../shell/shell.tsx')));
 check('a project with nothing says how many wait in others, and offers all projects', /\{elsewhere\} \{elsewhere === 1 \? 'thing' : 'things'\} in other projects\./.test(src('../attention/route.tsx')) && /show all projects/.test(src('../attention/route.tsx')));
+
+console.log('\n19 · All projects shows when it is on (Amendment 240)');
+check('both switches and the navigator\'s row say ✓ All projects when on', /\{allProjects \? '✓ All projects' : 'All projects'\}/.test(src('./route.tsx')) && /\{allProjects \? '✓ All projects' : 'All projects'\}/.test(src('../attention/route.tsx')) && /\{selected === null \? '✓ All projects' : 'All projects'\}/.test(src('../shell/Navigator.tsx')));
+check('and are filled sky with its edge, not a grey that read as off', [src('./actions.css'), src('../attention/attention.css'), src('../shell/shell.css')].every((c) => /background: color-mix\(in srgb, var\(--proj-sky\) 22%, transparent\);\s*border-color: var\(--proj-sky\);/.test(c)));
+
+console.log('\n20 · a Fleet card keeps its buttons, … and edit project included (Amendment 241)');
+const fcss = src('../fleet/fleet.css');
+check('the spend line gives way, the buttons do not, and they wrap rather than leave the card', /\.fl-card-foot \{\s*flex-wrap: wrap;/.test(fcss) && /\.fl-card-spend \{\s*flex: 1 1 12ch;\s*min-width: 0;\s*overflow: hidden;\s*text-overflow: ellipsis;/.test(fcss) && /\.fl-card-actions \{[^}]*flex: none;/.test(fcss));
+check('the card still has its … menu with ✎ edit project', /✎ edit project/.test(src('../fleet/card.tsx')) && /<CardMenu\s/.test(src('../fleet/card.tsx')));
 
 console.log(
   failures === 0

@@ -367,7 +367,7 @@ function Attention() {
       title={allProjects ? 'Back to the project chosen in the left menu' : "Every project's, separated per project, in the left menu's order"}
       onClick={() => writeSetting(NEEDS_ALL_KEY, allProjects ? null : 'true')}
     >
-      All projects
+      {allProjects ? '✓ All projects' : 'All projects'}
     </button>
   );
   const panel = (focusedRequest: string | null) => (
