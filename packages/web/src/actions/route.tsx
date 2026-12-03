@@ -35,6 +35,11 @@ import {
   addTarget,
   agentLabelMap,
   agentName,
+  ACTIONS_SORT_KEY,
+  ITEM_SORTS,
+  itemSort,
+  sortItems,
+  type ItemSort,
   blockedWhy,
   groupBlocked,
   assignable,
@@ -203,6 +208,7 @@ function ItemRow({
   labels,
   blocked,
   picked,
+  canDrag,
   onPick,
 }: {
   project: Project;
@@ -220,6 +226,8 @@ function ItemRow({
   /** Ticked for deleting with others (Action #5), and how to tick it. */
   picked: boolean;
   onPick: (on: boolean) => void;
+  /** Dragged only in your order (Amendment 243): in a sorted list a drag would put it somewhere it is not shown. */
+  canDrag: boolean;
 }) {
   const cmd = useCommand();
   const [open, setOpen] = useState(focused === true);
@@ -234,7 +242,7 @@ function ItemRow({
     <li
       ref={row}
       className={`ac-item is-${item.status}${dragging === item.id ? ' is-dragged' : ''}${focused ? ' is-focused' : ''}`}
-      draggable={!editing}
+      draggable={canDrag && !editing}
       onDragStart={(e) => {
         e.dataTransfer.setData('text/plain', `#${item.number} ${item.name}`);
         e.dataTransfer.effectAllowed = 'move';
@@ -260,9 +268,11 @@ function ItemRow({
           title="Select it, to delete several at once"
           onChange={(e) => onPick(e.target.checked)}
         />
-        <span className="ac-grip" aria-hidden="true" title="Drag to change the order">
-          ⋮⋮
-        </span>
+        {canDrag && (
+          <span className="ac-grip" aria-hidden="true" title="Drag to change the order">
+            ⋮⋮
+          </span>
+        )}
         <button type="button" className="ac-item-name" aria-expanded={open} onClick={() => setOpen(!open)} title="Show the description">
           <span className="ac-num">#{item.number}</span> {item.name}
         </button>
@@ -348,7 +358,7 @@ function ItemRow({
   );
 }
 
-function GroupPane({ project, group, agents, itemId }: { project: Project; group: ActionGroup; agents: Agent[]; itemId?: string }) {
+function GroupPane({ project, group, agents, itemId, sort }: { project: Project; group: ActionGroup; agents: Agent[]; itemId?: string; sort: ItemSort }) {
   const cmd = useCommand();
   const adding = useCommand();
   const allAgents = useAgents();
@@ -475,8 +485,8 @@ function GroupPane({ project, group, agents, itemId }: { project: Project; group
             if (order) void cmd.run('Moving it', () => orderItems(project.id, group.id, order));
           }}
         >
-          {group.items.map((item) => (
-            <ItemRow key={item.id} project={project} group={group} item={item} agents={agents} dragging={dragging} setDragging={setDragging} focused={item.id === itemId} labels={labels} blocked={blockedWhy(item, allAgents)} picked={picked.has(item.id)} onPick={(on) => setPicked((was) => {
+          {sortItems(group.items, sort).map((item) => (
+            <ItemRow key={item.id} project={project} group={group} item={item} agents={agents} dragging={dragging} setDragging={setDragging} focused={item.id === itemId} labels={labels} blocked={blockedWhy(item, allAgents)} picked={picked.has(item.id)} canDrag={sort === 'order'} onPick={(on) => setPicked((was) => {
               const next = new Set(was);
               if (on) next.add(item.id);
               else next.delete(item.id);
@@ -494,7 +504,7 @@ function GroupPane({ project, group, agents, itemId }: { project: Project; group
  * project's groups, each group's items with their #, priority, status and agent. A project's name, or an
  * item, goes back to the one-project view on it.
  */
-function AllActions({ projects, agents, colors }: { projects: Project[]; agents: Agent[]; colors: ReadonlyMap<string, ProjectColor> }) {
+function AllActions({ projects, agents, colors, sort }: { projects: Project[]; agents: Agent[]; colors: ReadonlyMap<string, ProjectColor>; sort: ItemSort }) {
   const jobs = useJobs();
   const back = (projectId: string, groupId?: string, itemId?: string): void => {
     writeSetting(ACTIONS_ALL_KEY, null);
@@ -520,7 +530,7 @@ function AllActions({ projects, agents, colors }: { projects: Project[]; agents:
                 </button>
                 {g.items.length > 0 && (
                   <ol className="ac-allitems">
-                    {g.items.map((i) => {
+                    {sortItems(g.items, sort).map((i) => {
                       const blocked = blockedWhy(i, agents);
                       const who = agentName(labels, i.agentId);
                       return (
@@ -560,6 +570,8 @@ function Actions() {
   // The screen's own All projects switch (Amendment 238): on, every project's Actions on one page, whatever
   // the navigator has chosen; off, the navigator's project again.
   const allProjects = allOn(useSetting(ACTIONS_ALL_KEY));
+  // How the items are listed (Amendment 243): your order, or by #, name, status or priority. Kept as a setting.
+  const sort = itemSort(useSetting(ACTIONS_SORT_KEY));
   const ordered = useNavOrderedProjects();
   const one = allProjects ? undefined : (projects.find((p) => p.id === wanted) ?? projects.find((p) => p.id === scope));
   const colors = useMemo(() => projectColors(projects), [projects]);
@@ -598,6 +610,22 @@ function Actions() {
         >
           {allProjects ? '✓ All projects' : 'All projects'}
         </button>
+        <label className="ac-quiet ac-sortlab">
+          sort
+          <select
+            className="ac-pick"
+            aria-label="sort the items"
+            title={sort === 'order' ? 'Your order, which an agent works them in: drag to change it' : 'Only how they are shown: an agent still takes them in your order'}
+            value={sort}
+            onChange={(e) => writeSetting(ACTIONS_SORT_KEY, e.target.value === 'order' ? null : e.target.value)}
+          >
+            {ITEM_SORTS.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
         {/* Whose: the navigator says (Amendment 236). */}
         <span className="ac-quiet">{one ? one.name : 'all projects'}</span>
         {!one && (
@@ -644,7 +672,7 @@ function Actions() {
       </div>
 
       {projects.length > 0 && !one ? (
-        <AllActions projects={ordered} agents={agents} colors={colors} />
+        <AllActions projects={ordered} agents={agents} colors={colors} sort={sort} />
       ) : projects.length === 0 ? (
         <p className="ac-empty">No projects yet. Add one on Fleet.</p>
       ) : (
@@ -686,7 +714,7 @@ function Actions() {
           <Splitter orientation="vertical" grow={1} label="Resize the groups column" {...column.handle} />
           {/* Keyed by the item too, so a link to another item of the same group opens that one. */}
           {here ? (
-            <GroupPane key={`${here.group.id}:${itemId ?? ''}`} project={here.project} group={here.group} agents={givable} itemId={itemId} />
+            <GroupPane key={`${here.group.id}:${itemId ?? ''}`} project={here.project} group={here.group} agents={givable} itemId={itemId} sort={sort} />
           ) : (
             <p className="ac-empty">No groups yet in {shown.length === 1 ? shown[0]!.name : 'these projects'}. Choose a project and name one above.</p>
           )}

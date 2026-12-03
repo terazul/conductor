@@ -11,7 +11,7 @@
 import { readFileSync } from 'node:fs';
 import type { ActionGroup, ActionItem, Agent } from '@conductor/shared';
 import { actionGroupStatus, alertIsStatus } from '@conductor/shared';
-import { addTarget, agentLabelMap, agentName, blockedWhy, groupBlocked, stalledItem, assignable, canEdit, dropOrder, groupsOf, holdMove, pickLabel, pickWith, pickedProjects, progress, togglePick, toldWords } from './actions.js';
+import { addTarget, agentLabelMap, agentName, itemSort, sortItems, blockedWhy, groupBlocked, stalledItem, assignable, canEdit, dropOrder, groupsOf, holdMove, pickLabel, pickWith, pickedProjects, progress, togglePick, toldWords } from './actions.js';
 import { navActionId, navId, navTree } from '../shell/navtree.js';
 import { inScope, liveScope } from '../shell/scope.js';
 import { alertTitle } from '../shell/describe.js';
@@ -199,7 +199,7 @@ check('dragged by a splitter, as the Project screen\'s column, its width kept as
 console.log('\n17 · All projects on Actions and Needs you (Amendment 238)');
 const rt = src('./route.tsx');
 check('Actions has its own All projects switch, kept as a setting', /aria-pressed=\{allProjects\}/.test(rt) && /writeSetting\(ACTIONS_ALL_KEY, allProjects \? null : 'true'\)/.test(rt));
-check('on, every project\'s Actions on one page, in the left menu\'s order, each item going back to its project', /<AllActions projects=\{ordered\} agents=\{agents\} colors=\{colors\} \/>/.test(rt) && /const ordered = useNavOrderedProjects\(\);/.test(rt) && /writeSetting\(ACTIONS_ALL_KEY, null\);\s*openActions\(projectId, groupId, itemId\);/.test(rt));
+check('on, every project\'s Actions on one page, in the left menu\'s order, each item going back to its project', /<AllActions projects=\{ordered\} agents=\{agents\} colors=\{colors\} sort=\{sort\} \/>/.test(rt) && /const ordered = useNavOrderedProjects\(\);/.test(rt) && /writeSetting\(ACTIONS_ALL_KEY, null\);\s*openActions\(projectId, groupId, itemId\);/.test(rt));
 check('the left menu\'s order is the navigator\'s own', /navProjects\(projects, rawSort, rawOrder, agents, pending, spent\)/.test(src('../shell/navorder.ts')));
 const atnSrc = src('../attention/route.tsx');
 check('Needs you has the switch in every head, and its alerts go per project in that order', (atnSrc.match(/\{allSwitch\}/g) ?? []).length === 3 && /const chosen = liveScope\(useScope\(\), projects\);\s*const scope = allProjects \? null : chosen;/.test(atnSrc) && /needsByProject\(needs, ordered\)/.test(atnSrc));
@@ -223,6 +223,20 @@ const pj = src('../fleet/project.tsx');
 check('its own switch, kept as a setting, plainly on when on', /writeSetting\(PROJECTS_ALL_KEY, allProjects \? null : 'true'\)/.test(pj) && /\{allProjects \? '✓ All projects' : 'All projects'\}/.test(pj) && /\.pj-allswitch\.is-on \{[^}]*var\(--proj-sky\)/.test(src('../fleet/fleet.css')));
 check('on, every project\'s jobs and lanes in the left menu\'s order; a project\'s name opens its own page', /<AllProjectsPage projects=\{ordered\}/.test(pj) && /<JobGroup\s/.test(pj.slice(pj.indexOf('function AllProjectsPage'))) && /writeSetting\(PROJECTS_ALL_KEY, null\);\s*openProject\(id\);/.test(pj));
 check('and the switch sits on the one-project page too, to turn it on', /<div className="fl-panehead-r">\s*\{allSwitch\}/.test(pj));
+
+console.log('\n22 · sort the items by #, name, status or priority (Amendment 243)');
+const mk = (number: number, name: string, status: ActionItem['status'], priority: number): ActionItem => ({ ...item(number, status), name, priority });
+const list = [mk(3, 'beta', 'closed', 2), mk(1, 'Gamma', 'new', 5), mk(4, 'alpha', 'active', 1), mk(2, 'delta', 'hold', 1)];
+const sortedIds = (sort: Parameters<typeof sortItems>[1]) => sortItems(list, sort).map((i) => i.number).join();
+check('your order is as given', sortedIds('order') === '3,1,4,2');
+check('by #', sortedIds('number') === '1,2,3,4');
+check('by name, as people read them', sortedIds('name') === '4,3,2,1');
+check('by status: active, assigned, new, hold, closed', sortedIds('status') === '4,1,2,3');
+check('by priority, P1 first, ties by #', sortedIds('priority') === '2,4,3,1');
+check('a stored sort, or your order for anything else', itemSort('priority') === 'priority' && itemSort('nonsense') === 'order' && itemSort(null) === 'order');
+const r22 = src('./route.tsx');
+check('the menu is in the head, kept as a setting, and both views use it', /aria-label="sort the items"/.test(r22) && /writeSetting\(ACTIONS_SORT_KEY, e\.target\.value === 'order' \? null : e\.target\.value\)/.test(r22) && /sortItems\(group\.items, sort\)/.test(r22) && /sortItems\(g\.items, sort\)/.test(r22));
+check('dragging only in your order, the grip shown only then', /canDrag=\{sort === 'order'\}/.test(r22) && /draggable=\{canDrag && !editing\}/.test(r22) && /\{canDrag && \(\s*<span className="ac-grip"/.test(r22));
 
 console.log(
   failures === 0
