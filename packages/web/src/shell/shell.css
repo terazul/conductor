@@ -503,6 +503,17 @@
   padding-left: 26px;
 }
 
+/* Chosen (Amendment 240): as plainly as the screens' All projects switches. */
+.sh-nav-all.is-sel {
+  background: color-mix(in srgb, var(--proj-sky) 22%, transparent);
+  border-color: var(--proj-sky);
+}
+
+.sh-nav-all.is-sel .sh-nav-pname {
+  color: var(--ink);
+  font-weight: 600;
+}
+
 /*
  * Dragging a project into your order (Amendment 69), as a Fleet card drags: the one
  * moving dims, and a line marks where it lands — above the row it is dropped on, or

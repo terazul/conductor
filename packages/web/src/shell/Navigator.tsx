@@ -1108,7 +1108,7 @@ export function Navigator() {
               onClick={() => selectProject(null, route, agents)}
               title="Show every project on every screen"
             >
-              <span className="sh-nav-pname">All projects</span>
+              <span className="sh-nav-pname">{selected === null ? '✓ All projects' : 'All projects'}</span>
             </button>
           )}
           {tree.map((p, i) => (

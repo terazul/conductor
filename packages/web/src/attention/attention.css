@@ -958,14 +958,17 @@
   cursor: pointer;
 }
 
-.atn-allswitch:hover,
-.atn-allswitch.is-on {
+.atn-allswitch:hover {
   color: var(--ink);
   border-color: var(--ink3);
 }
 
+/* On (Amendment 240): plainly so, a sky fill and edge with a ✓. */
 .atn-allswitch.is-on {
-  background: var(--surf2);
+  color: var(--ink);
+  background: color-mix(in srgb, var(--proj-sky) 22%, transparent);
+  border-color: var(--proj-sky);
+  font-weight: 600;
 }
 
 /* Every project's alerts, separated per project (Amendment 238). */

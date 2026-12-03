@@ -596,7 +596,7 @@ function Actions() {
           title={allProjects ? 'Back to the project chosen in the left menu' : 'Every project\'s Actions on one page, in the left menu\'s order'}
           onClick={() => writeSetting(ACTIONS_ALL_KEY, allProjects ? null : 'true')}
         >
-          All projects
+          {allProjects ? '✓ All projects' : 'All projects'}
         </button>
         {/* Whose: the navigator says (Amendment 236). */}
         <span className="ac-quiet">{one ? one.name : 'all projects'}</span>

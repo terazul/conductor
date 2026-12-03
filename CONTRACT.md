@@ -200,6 +200,13 @@ path; and precedence is `deny` > `defer` > `ask` > `allow`.
 because Amendment 148 was published first from another session. Their commit messages keep the
 old numbers.*
 
+### Amendment 240 — **All projects shows when it is on**
+
+Action #10: *"When I select all projects, the button does not change but the functionality does. Should it be
+highlighted when active?"* The on state was a grey a shade off the bar's, which read as off. Actions' and Needs
+you's All projects switches, and the navigator's All projects row when chosen, now read **✓ All projects**, filled
+sky (`--proj-sky`, 22%) with a sky edge, in full ink and bold.
+
 ### Amendment 239 — **"N updates" shows them; one merged card per job; a hook that crashed Needs you**
 
 Asked 2 Dec: *"why do I see '79 updates' on the top bar? When I click on it, it gives me a blank screen."* Three things.

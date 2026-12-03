@@ -483,10 +483,13 @@
 }
 
 /* All projects on one page (Amendment 238): each project under its name and colour bar, in the navigator's order. */
-.ac-allswitch.is-on {
+/* On (Amendment 240): plainly so, a sky fill and edge with a ✓, not the grey it was, which read as off. */
+.ac-allswitch.is-on,
+.ac-allswitch.is-on:hover:not(:disabled) {
   color: var(--ink);
-  background: var(--surf2);
-  border-color: var(--ink3);
+  background: color-mix(in srgb, var(--proj-sky) 22%, transparent);
+  border-color: var(--proj-sky);
+  font-weight: 600;
 }
 
 .ac-all {
