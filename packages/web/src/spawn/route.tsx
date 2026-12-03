@@ -464,7 +464,10 @@ function Spawn() {
    * none on an engine that cannot start helpers. With none the stack is one agent, so the
    * orchestrator row becomes a plain architect and nothing says it orchestrates (`orchestratedFor`).
    */
-  const listed: readonly ListedRole[] = has.helpers ? (listedEdit ?? defaultListed(personas)) : [];
+  // Codex orchestrates with plain helpers, not listed roles (Amendment 228): it lists none, so the orchestrated
+  // stack is one agent whose row takes "+ up to N helpers" and the helpers' model (Amendment 244). It listed the
+  // default roles behind the scenes, which left the orchestrator with no helper count to choose.
+  const listed: readonly ListedRole[] = has.helpers && !codex ? (listedEdit ?? defaultListed(personas)) : [];
   const inAll = helpersInAll(listed, pipeHelpers);
   const ownRows = isCustom
     ? toPreset(CUSTOM_ID, customName.trim() || 'custom', custom, personas)
@@ -477,7 +480,8 @@ function Spawn() {
    * that orchestrates (Amendment 142, custom.ts `orchestrates`), whether or not any role is left,
    * so the list stays editable when it is one agent. None on an engine that cannot start helpers.
    */
-  const listsUnder: string | null = !has.helpers
+  // None on Codex (Amendment 244): it lists no roles, so its row keeps "+ up to N helpers".
+  const listsUnder: string | null = !has.helpers || codex
     ? null
     : isCustom
       ? (orchestratorRow(custom)?.role ?? null)
@@ -1197,6 +1201,11 @@ function Spawn() {
           </div>
         )}
 
+        {codex && base.orchestrated === true && (
+          <div className="sp-cf-note">
+            On ChatGPT (Codex) the orchestrator runs plain helpers rather than listed roles: choose how many on its row (+ up to N helpers), then the helpers&apos; model.
+          </div>
+        )}
         {codexDependencies && <div className="sp-cf-note t-fail">Codex agents run independently. Choose a setup without agent dependencies.</div>}
         <div className="sp-plan">
           <div className="sp-plan-head">

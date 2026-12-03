@@ -200,6 +200,15 @@ path; and precedence is `deny` > `defer` > `ask` > `allow`.
 because Amendment 148 was published first from another session. Their commit messages keep the
 old numbers.*
 
+### Amendment 244 — **On Codex the orchestrated pipeline is one agent with plain helpers**
+
+Asked 3 Dec: *"when i select codex and orchestrator it asks for helper number but there is not place to add it"*.
+On ChatGPT (Codex) the orchestrated pipeline kept its listed roles (Amendment 228 left them out of the launch), so the
+orchestrator's row hid its **+ up to N helpers** for a list that was never sent. Spawn now lists no roles on Codex
+(`listed` is empty, `listsUnder` null): the stack is the architect alone, its row offers **+ up to N helpers**, and
+once one is chosen the **helpers' model** menu shows. A note says Codex orchestrates with plain helpers. Browser
+only. Checked in a browser on this branch's Spawn.
+
 ### Amendment 243 — **Sort Actions by #, name, status or priority**
 
 Asked 3 Dec: *"on Actions, allow me to sort by id, by name, by status or by priority"*. A **sort** menu in the

@@ -1449,7 +1449,7 @@ console.log('\n21 · orchestrated stacks: one agent runs the others, with the ro
   check('Spawn lists the roles under the row, and marks the orchestrator only on that row', /listsRoles && r\.role === listsUnder && \(\s*<Pipeline/.test(route) && /\{r\.orchestrates && <OrchestratorMark \/>\}/.test(route) && /\$\{r\.orchestrates \? ' is-orch' : ''\}/.test(route));
   check('the row\'s "+ up to N helpers" is not offered on it, nor on the lone architect it becomes: the list sets the cap, and one agent has no orchestrator affordance', /has\.helpers && !r\.orchestrates && r\.role !== listsUnder/.test(route));
   check('the list is state of this launch: a preset change puts the default back', /setListedEdit\(null\)/.test(route) && /listedEdit \?\? defaultListed\(personas\)/.test(route));
-  check('an engine that cannot start helpers lists none', /has\.helpers \? \(listedEdit \?\? defaultListed\(personas\)\) : \[\]/.test(route));
+  check('an engine that cannot start helpers lists none', /has\.helpers && !codex \? \(listedEdit \?\? defaultListed\(personas\)\) : \[\]/.test(route));
   check('a launch waits for a tier with no model, as it does for a row', /missingListed\.length === 0/.test(route) && /unresolvedListed\(listed, tiers\)/.test(route));
   const picker = readFileSync(new URL('./Pipeline.tsx', import.meta.url), 'utf8');
   check('the list can remove a role, change a tier and add one, and says how work is sent back', /withoutRole\(listed, l\.id\)/.test(picker) && /withTier\(listed, l\.id/.test(picker) && /withRole\(listed, e\.target\.value/.test(picker) && /sendBackWords\(\)/.test(picker));
@@ -1584,7 +1584,7 @@ console.log('\n23 · a Custom setup can orchestrate, and saves the roles it list
 
   // What Spawn shows.
   const route = readFileSync(new URL('./route.tsx', import.meta.url), 'utf8');
-  check('the list goes under the Custom row that orchestrates, on an engine with helpers', /isCustom\s*\?\s*\(orchestratorRow\(custom\)\?\.role \?\? null\)/.test(route) && /!has\.helpers\s*\?\s*null/.test(route) && /listsRoles && r\.role === listsUnder && \(\s*<Pipeline/.test(route));
+  check('the list goes under the Custom row that orchestrates, on an engine with helpers', /isCustom\s*\?\s*\(orchestratorRow\(custom\)\?\.role \?\? null\)/.test(route) && /!has\.helpers \|\| codex\s*\?\s*null/.test(route) && /listsRoles && r\.role === listsUnder && \(\s*<Pipeline/.test(route));
   check("the tick is offered only where helpers are, as the preset's list is", /orchestrable=\{has\.helpers\}/.test(route));
   check('saving takes the list, and loading puts it back (the default for one saved before)', /setupOf\(name, custom, ownPicks, listedEdit \?\? defaultListed\(personas\)\)/.test(route) && /setListedEdit\(s\.listed \? \[\.\.\.s\.listed\] : null\)/.test(route));
   check("Custom's one-agent note says its own row launches plainly", /alone: `No role listed, so \$\{r\.role\} launches as an ordinary agent and nothing orchestrates/.test(route));
@@ -1926,6 +1926,14 @@ console.log('\n30 · an orchestrated launch starts several stacks from one plan,
   check('shown only where something orchestrates, and 1 otherwise', /const stacked = listsRoles && orchestrates\(listed\);/.test(route) && /const stacks = stacked \? Math\.min\(stacksAsked, stacksMax\) : 1;/.test(route));
   check('the choice is the launch\'s: 1 to start, after a launch, and on a preset change', /useState\(1\);\s*const stacksMax/.test(route) && /setPipeHelpers\(null\);\s*setStacks\(1\);/.test(route) && /setStacks\(1\);\s*setTitle\(''\);\s*setPrompt\(''\);/.test(route));
   check('a 207 is shown per stack, not as "Launch failed"', /function LaunchedStacks/.test(route) && /not started: \{s\.error\}/.test(route) && /stacks launched/.test(route));
+}
+
+console.log('\nCodex: the orchestrator has its helper count (Amendment 244)');
+{
+  const r244 = readFileSync(new URL('./route.tsx', import.meta.url), 'utf8');
+  check('Codex lists no roles, so the orchestrated stack is one agent that takes helpers', /const listed: readonly ListedRole\[\] = has\.helpers && !codex \?/.test(r244));
+  check('and no row is kept from its + up to N helpers for a list there is not', /const listsUnder: string \| null = !has\.helpers \|\| codex\s*\? null/.test(r244));
+  check('Spawn says so on Codex', /On ChatGPT \(Codex\) the orchestrator runs plain helpers rather than listed roles/.test(r244));
 }
 
 console.log(
