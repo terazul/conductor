@@ -213,7 +213,7 @@ export class CodexBackend implements AgentBackend {
               default_tools_approval_mode: 'approve',
               tool_timeout_sec: 300,
             },
-            // Its Actions tools (Amendments 224, 225), from the endpoint Claude's come from.
+            // The supervisor scopes Actions, helpers and hand_off at the same endpoint Claude uses.
             conductor: {
               url: conductorTools(scope.agentId),
               enabled: scope.actions === true,
@@ -258,7 +258,9 @@ export class CodexBackend implements AgentBackend {
       if (!this.#turnId) throw new Error('Codex returned no turn ID.');
       if (this.#stopping) await this.#interruptTurn();
       const result = await ended;
-      if (this.#stopping || result.interrupted) return this.#aborted(outcome);
+      if (this.#stopping) return this.#aborted(outcome);
+      if (result.interrupted && scope.handOff) throw new Error('Codex turn interrupted before the handoff could finish.');
+      if (result.interrupted) return this.#aborted(outcome);
       if (result.error) throw new Error(result.error);
       outcome.terminalReason = 'completed';
     } catch (err) {

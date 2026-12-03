@@ -4032,6 +4032,8 @@ async function main(): Promise<void> {
     let account = 'apiKey';
     // What each Codex run was started with (Amendment 226): thread/start's config and turn/start's params.
     const codexCalls: { method: string; params: Record<string, unknown> }[] = [];
+    let autoCompleteCodex = true;
+    let finishCodex: ((status: 'completed' | 'failed' | 'interrupted') => void) | undefined;
     codexRuntime.client = async () => ({
       call: async (method, params) => {
         if (method === 'account/read') return { account: { type: account } };
@@ -4047,9 +4049,11 @@ async function main(): Promise<void> {
         if (method === 'thread/unsubscribe' || method === 'turn/interrupt') return {};
         throw new Error(`unexpected Codex method ${method}`);
       },
-      // Each turn ends at once, completed.
       watch: (_threadId: string, on: (m: Record<string, unknown>) => void) => {
-        setTimeout(() => on({ method: 'turn/completed', params: { turn: { status: 'completed' } } }), 20);
+        const finish = (status: 'completed' | 'failed' | 'interrupted') =>
+          on({ method: 'turn/completed', params: { turn: { status } } });
+        if (autoCompleteCodex) setTimeout(() => finish('completed'), 20);
+        else finishCodex = finish;
         return () => {};
       },
       reply: () => {},
@@ -4119,16 +4123,78 @@ async function main(): Promise<void> {
         ...codexJob, agents: [{ ...codexJob.agents[0], autonomy: { ...DEFAULT_AUTONOMY }, helperModel: 'gpt-mini' }],
       });
       check('and one without helpers is refused: there is nothing to run on it', noHelpers.status === 400 && /helpers must be above 0/.test(noHelpers.body.detail ?? ''), noHelpers.body.detail);
-      const waits = await send<{ detail?: string }>('POST', '/api/jobs', {
-        ...codexJob, agents: [{ ...codexJob.agents[0], role: 'a', autonomy: { ...DEFAULT_AUTONOMY } }, { ...codexJob.agents[0], role: 'b', autonomy: { ...DEFAULT_AUTONOMY }, dependsOnRoles: ['a'] }],
-      });
-      check('Codex agents still wait for no one: dependencies are refused', waits.status === 400 && /without agent dependencies/.test(waits.body.detail ?? ''), waits.body.detail);
       // Ends with its helper, on the fake: nothing here may reach a real Codex once it is put back.
       check(
         'the orchestrator waits for its helper and ends after it',
         await until(() => [orchId, cxHelper?.id ?? '~'].every((id) => ['done', 'failed'].includes(getAgent(db, id)?.status ?? ''))),
         JSON.stringify([getAgent(db, orchId)?.status, cxHelper && getAgent(db, cxHelper.id)?.status]),
       );
+
+      autoCompleteCodex = false;
+      const pipeline = {
+        ...codexJob,
+        agents: [
+          { ...codexJob.agents[0], role: 'architect', autonomy: { ...DEFAULT_AUTONOMY, mode: 'plan' } },
+          { ...codexJob.agents[0], role: 'developer', model: 'gpt-mini', dependsOnRoles: ['architect'] },
+          { ...codexJob.agents[0], role: 'validator', autonomy: { ...DEFAULT_AUTONOMY, mode: 'plan' }, dependsOnRoles: ['developer'] },
+        ],
+      };
+      const launchPipeline = async () => {
+        const made = await send<{ agents?: Agent[]; detail?: string }>('POST', '/api/jobs', pipeline);
+        check('Codex accepts the ordered pipeline', made.status === 201, made.body.detail);
+        return made.body.agents ?? [];
+      };
+      const codexMcp = (id: string, method: string, params: Record<string, unknown> = {}) =>
+        send<{ result?: { tools?: { name: string }[]; isError?: boolean } }>('POST', `/mcp/agents/${id}`, {
+          jsonrpc: '2.0', id: 1, method, params,
+        });
+      const codexHandOff = async (id: string, summary: string) => {
+        const result = (await codexMcp(id, 'tools/call', { name: 'hand_off', arguments: { summary } })).body.result;
+        check('Codex hand_off saves the summary through MCP', !!result && !result.isError && getHandoff(db, id).summary === summary);
+      };
+      const turnsSince = (start: number) => codexCalls.slice(start).filter((call) => call.method === 'turn/start');
+      const start = codexCalls.length;
+      const [architect, developer, validator] = await launchPipeline();
+      check('the Codex architect starts first, read-only, with its Conductor MCP endpoint enabled',
+        await until(() => turnsSince(start).length === 1) &&
+        (() => {
+          const config = codexCalls[start]?.params.config as { mcp_servers?: { conductor?: { enabled: boolean; url: string } } } | undefined;
+          const conductor = config?.mcp_servers?.conductor;
+          return conductor?.enabled === true && conductor.url.endsWith(`/mcp/agents/${architect!.id}`);
+        })() &&
+        codexCalls[start]?.params.sandbox === 'read-only' && getAgent(db, developer!.id)?.status === 'queued');
+      check('the Codex architect can list hand_off through its MCP endpoint',
+        (await codexMcp(architect!.id, 'tools/list')).body.result?.tools?.some((tool) => tool.name === 'hand_off') === true);
+
+      const plan = 'Plan: add a timeout to the queue.';
+      await codexHandOff(architect!.id, plan);
+      check('a handoff waits for the Codex turn to end', turnsSince(start).length === 1 && getAgent(db, developer!.id)?.status === 'queued');
+      finishCodex?.('completed');
+      check('the Codex developer receives the plan on its own model',
+        await until(() => turnsSince(start).length === 2) &&
+        turnsSince(start)[1]?.params.model === 'gpt-mini' && JSON.stringify(turnsSince(start)[1]?.params.input).includes(plan) &&
+        getAgent(db, validator!.id)?.status === 'queued');
+
+      const implementation = 'Changed: added the timeout in src/queue.ts.';
+      await codexHandOff(developer!.id, implementation);
+      finishCodex?.('completed');
+      check('the Codex validator receives the implementation and has no hand_off',
+        await until(() => turnsSince(start).length === 3) &&
+        JSON.stringify(turnsSince(start)[2]?.params.input).includes(implementation) &&
+        !(await codexMcp(validator!.id, 'tools/list')).body.result?.tools?.some((tool) => tool.name === 'hand_off'));
+      finishCodex?.('completed');
+      await until(() => getAgent(db, validator!.id)?.status === 'done');
+
+      for (const status of ['failed', 'interrupted'] as const) {
+        const before = codexCalls.length;
+        const [upstream, downstream] = await launchPipeline();
+        await until(() => turnsSince(before).length === 1);
+        await codexHandOff(upstream!.id, plan);
+        finishCodex?.(status);
+        check(`a ${status} Codex turn cannot release dependents even after calling hand_off`,
+          await until(() => getAgent(db, upstream!.id)?.status === 'failed') &&
+          getAgent(db, downstream!.id)?.status === 'queued' && turnsSince(before).length === 1);
+      }
 
       check('and Full access is no tool rule: rules are still refused with it', codexAutonomyProblem({ ...DEFAULT_AUTONOMY, mode: 'bypassPermissions' }) === null && codexAutonomyProblem({ ...DEFAULT_AUTONOMY, mode: 'bypassPermissions', allowedTools: ['Bash'] }) !== null);
     } finally {

@@ -330,6 +330,7 @@ function Spawn() {
   const [ownPicks, setPicks] = useState<RoleModels>(() =>
     start.model ? pickAll(presetById(start.preset), start.model) : {},
   );
+  const [codexModels, setCodexModels] = useState<RoleModels>({});
   const models = useModels();
   const tiers = useMemo(() => models.catalog?.tiers ?? {}, [models.catalog]);
 
@@ -345,7 +346,7 @@ function Spawn() {
   const caps = capabilitiesOf(provider, providers);
   const has = controlsFor(caps);
   const theirs = useProviderModels(claude ? null : provider);
-  /** The one id a launch on another engine runs on: one it lists, or any typed. */
+  /** The default model on another engine: one it lists, or any typed. */
   const [engineModel, setEngineModel] = useState('');
   /** The model an orchestrator's helpers run on, on an engine with one model per launch (Amendment 228). Empty: the same. */
   const [helperModel, setHelperModel] = useState('');
@@ -597,9 +598,14 @@ function Spawn() {
     () => autonomyOn(toAutonomy(launchPills, budgetPerAgent, effort, launchMode), launchOn),
     [launchPills, budgetPerAgent, effort, launchMode, launchOn],
   );
+  const codexPipeline = codex && (presetId === 'full' || preset.roles.some((r) => r.dependsOnRoles?.length));
+  const engineCatalog = theirs.list?.models;
   const specs = useMemo(
-    () => specsOn(toAgentSpecs(preset, launchPills, budgetPerAgent, effort, picks, tiers, helpers, launchMode, personas, listed, inAll), launchOn),
-    [preset, launchPills, budgetPerAgent, effort, picks, tiers, helpers, launchMode, personas, listed, inAll, launchOn],
+    () => specsOn(
+      toAgentSpecs(preset, launchPills, budgetPerAgent, effort, picks, tiers, helpers, launchMode, personas, listed, inAll),
+      codexPipeline ? { ...launchOn, roleModels: codexModels, ...(engineCatalog ? { modelCatalog: engineCatalog } : {}) } : launchOn,
+    ),
+    [preset, launchPills, budgetPerAgent, effort, picks, tiers, helpers, launchMode, personas, listed, inAll, launchOn, codexPipeline, codexModels, engineCatalog],
   );
   /** The "every role" picker's value: the id every row runs on, or "" for per role. */
   const every = commonPick(preset, picks, tiers);
@@ -630,6 +636,7 @@ function Spawn() {
       setStacks(1);
       const next =
         id === CUSTOM_ID ? toPreset(CUSTOM_ID, 'custom', custom, personas) : id === SINGLE_ID ? singlePreset(singlePick) : presetById(id);
+      setCodexModels({});
       setPicks(every ? pickAll(next, every) : {});
     },
     [every, custom, personas, singlePick],
@@ -660,13 +667,11 @@ function Spawn() {
 
   const free = Math.max(0, slots.total - slots.used);
   const willQueue = Math.max(0, specs.length * stacks - free);
-  const codexDependencies = codex && specs.some((spec) => spec.dependsOnRoles?.length);
   const canLaunch =
     (waitForInstructions || prompt.trim().length > 0) &&
     projectId !== null &&
     !busy &&
     modelsReady &&
-    !codexDependencies &&
     !customBad &&
     !singleBad &&
     methodOk &&
@@ -972,6 +977,7 @@ function Spawn() {
                   setCustomName(s.name);
                   setLoadedFrom(s.name);
                   setPicks(s.models);
+                  setCodexModels(s.codexModels ?? {});
                   // Its saved list, or the default one; a setup saved before has none (Amendment 142).
                   setListedEdit(s.listed ? [...s.listed] : null);
                   setForgetting(null);
@@ -1023,6 +1029,7 @@ function Spawn() {
             roles={custom}
             onChange={(next) => {
               setCustom(next);
+              setCodexModels((p) => Object.fromEntries(Object.entries(p).filter(([role]) => next.some((r) => r.role === role))));
               // A renamed or removed row's pick goes with it.
               setPicks((p) => Object.fromEntries(Object.entries(p).filter(([role]) => next.some((r) => r.role === role))));
             }}
@@ -1035,7 +1042,7 @@ function Spawn() {
               const name = customName.trim();
               // Your own picks only: a persona's model is the persona's, read at launch (Amendment 68).
               // With a row that orchestrates, the roles listed under it go too (Amendment 142).
-              writeSetting(SETUPS_KEY, withSetup(saved, setupOf(name, custom, ownPicks, listedEdit ?? defaultListed(personas))));
+              writeSetting(SETUPS_KEY, withSetup(saved, setupOf(name, custom, ownPicks, listedEdit ?? defaultListed(personas), codexModels)));
               setLoadedFrom(name);
             }}
           />
@@ -1109,7 +1116,7 @@ function Spawn() {
         </div>
         ) : (
           <div className="sp-efforts">
-            <span className="ui-lab">model</span>
+            <span className="ui-lab">{codexPipeline ? 'default model' : 'model'}</span>
             {(theirs.list?.models.length ?? 0) > 0 ? (
               <ProviderModelSelect
                 models={theirs.list!.models}
@@ -1117,7 +1124,7 @@ function Spawn() {
                 onChange={setEngineModel}
                 onRefresh={theirs.refresh}
                 loading={theirs.loading}
-                ariaLabel={`Model on ${providerLabel(provider)}`}
+                ariaLabel={`${codexPipeline ? 'Default model' : 'Model'} on ${providerLabel(provider)}`}
                 className="sp-engmodel"
               />
             ) : (
@@ -1206,7 +1213,6 @@ function Spawn() {
             On ChatGPT (Codex) the orchestrator runs plain helpers rather than listed roles: choose how many on its row (+ up to N helpers), then the helpers&apos; model.
           </div>
         )}
-        {codexDependencies && <div className="sp-cf-note t-fail">Codex agents run independently. Choose a setup without agent dependencies.</div>}
         <div className="sp-plan">
           <div className="sp-plan-head">
             <span className="sp-lab">
@@ -1262,7 +1268,25 @@ function Spawn() {
                    * shows as an empty choice, which is what blocks the launch.
                    */}
                   <span className="sp-model">
-                    {!claude ? (
+                    {codexPipeline && (engineCatalog?.length || codexModels[r.role]) ? (
+                      <select
+                        className="ui-select"
+                        aria-label={`Model for ${r.role}`}
+                        value={codexModels[r.role] ?? ''}
+                        onChange={(e) => {
+                          const id = e.target.value;
+                          setCodexModels((p) => id ? { ...p, [r.role]: id } : Object.fromEntries(Object.entries(p).filter(([role]) => role !== r.role)));
+                        }}
+                      >
+                        <option value="">Use default{launchOn.model ? ` (${launchOn.model})` : ''}</option>
+                        {codexModels[r.role] && !engineCatalog?.some((m) => m.id === codexModels[r.role]) && (
+                          <option value={codexModels[r.role]}>{codexModels[r.role]} · not listed</option>
+                        )}
+                        {engineCatalog?.map((m) => (
+                          <option key={m.id} value={m.id}>{m.displayName === m.id ? m.id : `${m.displayName} — ${m.id}`}</option>
+                        ))}
+                      </select>
+                    ) : !claude ? (
                       <span title={`Every agent of this launch runs on ${providerLabel(provider)}`}>
                         {launchOn.model || 'pick a model above'}
                       </span>

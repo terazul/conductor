@@ -4,7 +4,7 @@
  * Spawn builds every launch the way it always has — `toAgentSpecs` — and this turns
  * those specs into ones for the chosen engine. For Claude it hands back the very same
  * array, so a Claude launch sends exactly what it sent before. For any other engine:
- *  - each spec names the provider, and runs on the one model id picked for the launch
+ *  - each spec names the provider, and runs on the launch default or its Codex role override
  *    (free-form, from that engine's list — Amendment 78);
  *  - the budget is in tokens where the engine reports no dollars (Amendment 77). A
  *    dollar figure is never sent there: the daemon refuses one rather than run uncapped;
@@ -14,14 +14,18 @@
  * Pure, so spawn/verify.ts checks it under Node.
  */
 
-import { WRITE_TOOLS, type AgentSpec, type Autonomy } from '@conductor/shared';
+import { WRITE_TOOLS, type AgentSpec, type Autonomy, type ProviderModelList } from '@conductor/shared';
+import { effortsFor, nearestEffort } from './autonomy.js';
+import type { RoleModels } from './presets.js';
 import { CLAUDE, CODEX, offersMode, type Capabilities } from '../lib/providers.js';
 
 export interface EngineLaunch {
   provider: string;
   caps: Capabilities;
-  /** The exact id every agent of the launch runs on. Unused for Claude, whose rows pick their own. */
+  /** The default model for this launch. Claude resolves models in its own rows. */
   model: string;
+  roleModels?: RoleModels;
+  modelCatalog?: ProviderModelList['models'];
   /** Tokens per agent per day, input plus output, for an engine without dollars. Null is uncapped. */
   budgetTokens: number | null;
   allowGithub?: boolean;
@@ -77,23 +81,32 @@ export function codexAutonomy(a: Autonomy, fullAccess = false): Autonomy {
 /** The specs for the engine. Claude's are the same array, untouched. */
 export function specsOn(specs: AgentSpec[], l: EngineLaunch): AgentSpec[] {
   if (l.provider === CLAUDE) return specs;
-  return specs.map(({ helpers, helperRoles, ...s }) => ({
-    ...s,
-    model: l.model,
-    ...(l.caps.helperTools && helpers ? { helpers } : {}),
-    autonomy: autonomyOn(s.autonomy, l),
-    provider: l.provider,
-    // An orchestrated stack's roles (Amendment 128) run on the launch's one model too, with no
-    // tiers to choose between; kept only where the helpers are.
-    // Codex has plain helpers only (Amendment 228): no listed roles.
-    ...(l.caps.helperTools && helpers && helperRoles && l.provider !== CODEX
-      ? { helperRoles: helperRoles.map(({ tier: _tier, tiers: _tiers, ...r }) => ({ ...r, model: l.model, autonomy: autonomyOn(r.autonomy, l) })) }
-      : {}),
-    // Its helpers' own model, when it has helpers of no listed role and you chose another (Amendment 228).
-    ...(l.caps.helperTools && helpers && !(helperRoles?.length && l.provider !== CODEX) && l.helperModel?.trim() && l.helperModel.trim() !== l.model
-      ? { helperModel: l.helperModel.trim() }
-      : {}),
-  }));
+  return specs.map(({ helpers, helperRoles, ...s }) => {
+    const override = l.provider === CODEX ? l.roleModels?.[s.role]?.trim() : undefined;
+    const model = override || l.model;
+    const autonomy = autonomyOn(s.autonomy, l);
+    if (override && autonomy.effort) {
+      const offered = l.modelCatalog?.find((entry) => entry.id === model)?.efforts;
+      autonomy.effort = nearestEffort(autonomy.effort, effortsFor(offered));
+    }
+    return {
+      ...s,
+      model,
+      ...(l.caps.helperTools && helpers ? { helpers } : {}),
+      autonomy,
+      provider: l.provider,
+      // An orchestrated stack's roles (Amendment 128) run on the launch's one model too, with no
+      // tiers to choose between; kept only where the helpers are.
+      // Codex has plain helpers only (Amendment 228): no listed roles.
+      ...(l.caps.helperTools && helpers && helperRoles && l.provider !== CODEX
+        ? { helperRoles: helperRoles.map(({ tier: _tier, tiers: _tiers, ...r }) => ({ ...r, model: l.model, autonomy: autonomyOn(r.autonomy, l) })) }
+        : {}),
+      // Its helpers' own model, when it has helpers of no listed role and you chose another (Amendment 228).
+      ...(l.caps.helperTools && helpers && !(helperRoles?.length && l.provider !== CODEX) && l.helperModel?.trim() && l.helperModel.trim() !== model
+        ? { helperModel: l.helperModel.trim() }
+        : {}),
+    };
+  });
 }
 
 /** The job's dollar cap: the agents' caps summed, and none where they aren't in dollars. */

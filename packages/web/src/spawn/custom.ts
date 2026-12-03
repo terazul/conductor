@@ -47,6 +47,7 @@ export interface SavedSetup {
   roles: CustomRole[];
   /** Exact model ids picked per role when it was saved. */
   models: RoleModels;
+  codexModels?: RoleModels;
   /**
    * Amendment 142. The roles its orchestrating row may start, as the plan listed them when it was
    * saved. Only when a row orchestrates; absent, the default list (`defaultListed`).
@@ -102,8 +103,8 @@ export function orchestratorRow(roles: readonly CustomRole[]): CustomRole | unde
  * The setup as it is saved (Amendment 142): its rows, your own picks, and the roles listed under
  * its orchestrating row. No row orchestrating, no list: the setup is saved as it was before.
  */
-export function setupOf(name: string, roles: CustomRole[], models: RoleModels, listed: readonly ListedRole[]): SavedSetup {
-  return { name, roles, models, ...(orchestratorRow(roles) ? { listed: [...listed] } : {}) };
+export function setupOf(name: string, roles: CustomRole[], models: RoleModels, listed: readonly ListedRole[], codexModels: RoleModels = {}): SavedSetup {
+  return { name, roles, models, ...(Object.keys(codexModels).length ? { codexModels } : {}), ...(orchestratorRow(roles) ? { listed: [...listed] } : {}) };
 }
 
 /** What's wrong with a setup, one sentence each; empty when it can launch. */
@@ -253,9 +254,14 @@ export function parseSetups(raw: string | null): SavedSetup[] {
       if (s.models && typeof s.models === 'object') {
         for (const [k, v] of Object.entries(s.models)) if (typeof v === 'string') models[k] = v;
       }
+      const codexModels: RoleModels = {};
+      for (const { role } of roles) {
+        const model = s.codexModels?.[role];
+        if (typeof model === 'string' && model.trim()) codexModels[role] = model.trim();
+      }
       // The list only beside a row that orchestrates, so an older setup is read as it was (Amendment 142).
       const listed = orchestrator && Array.isArray(s.listed) ? parseListed(s.listed) : null;
-      if (!out.some((o) => o.name === s.name)) out.push({ name: s.name.trim(), roles, models, ...(listed ? { listed } : {}) });
+      if (!out.some((o) => o.name === s.name)) out.push({ name: s.name.trim(), roles, models, ...(Object.keys(codexModels).length ? { codexModels } : {}), ...(listed ? { listed } : {}) });
     }
     return out;
   } catch {
