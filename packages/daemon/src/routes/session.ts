@@ -358,10 +358,6 @@ function parseAgentSpec(entry: unknown): AgentSpec {
     if (provider === 'codex' && isReadOnlyRole(role) && autonomy.mode !== 'plan') {
       throw new Error('Codex reading roles require read-only mode.');
     }
-    // Codex orchestrates with plain helpers (Amendment 228), not an orchestrated stack, and waits for no one.
-    if (provider === 'codex' && [e['dependsOnRoles'], e['feeds']].some((v) => Array.isArray(v) && v.length)) {
-      throw new Error('Codex agents run without agent dependencies. Choose a setup without them; an orchestrator with helpers is fine.');
-    }
     if (provider === 'codex' && helperRoles.length > 0) {
       throw new Error('Codex orchestrates with plain helpers, not listed roles. Choose helpers, and a model for them.');
     }

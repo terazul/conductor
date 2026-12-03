@@ -811,6 +811,33 @@ console.log('\n15 · an engine other than Claude (Amendment 80)');
   check('and the Claude specs it came from are unchanged', JSON.stringify(base) === before);
 
   const codex = specsOn(base, { provider: 'codex', caps: { ...copilotCaps, planMode: true, helperTools: false }, model: 'gpt-test', budgetTokens: 80_000 });
+  const codexLaunch = { provider: 'codex', caps: { ...copilotCaps, planMode: true }, model: 'gpt-6.2-sol', budgetTokens: 80_000 };
+  const agents = specsOn(base, {
+    ...codexLaunch,
+    roleModels: { architect: 'gpt-6.2-astra' },
+    modelCatalog: [{ id: 'gpt-6.2-astra', displayName: 'GPT-6.2 Astra', efforts: ['medium'] }],
+  });
+  const request = launchRequest({
+    projectId: 'p1', title: '', prompt: 'Implement the change', waitForInstructions: false,
+    method: 'worktree', branch: '', preset: 'full', agents, budgetUsd: null,
+  }, 1);
+  check('the Full build request sends Astra for architect and Sol for the other Codex roles',
+    request.path === '/api/jobs' && request.body.agents.length === 5 &&
+    request.body.agents.every((s) => s.provider === 'codex' && s.model === (s.role === 'architect' ? 'gpt-6.2-astra' : 'gpt-6.2-sol')) &&
+    request.body.agents.map((s) => `${s.role}:${s.dependsOnRoles?.join()}`).join('|') ===
+      'architect:|developer:architect|validator:developer|reviewer:architect,developer,validator|scribe:architect,reviewer');
+  check('the Codex override uses the nearest effort its model supports', agents[0]?.autonomy.effort === 'medium' && agents[1]?.autonomy.effort === 'high');
+
+  const roles = [{ role: 'architect', brief: '', dependsOnRoles: [] }, { ...FIRST_ROLE, dependsOnRoles: ['architect'] }];
+  const old = parseSetups(withSetup([], setupOf('old', roles, { architect: tiersNow.opus }, [])))[0]!;
+  const saved = parseSetups(withSetup([], setupOf('saved', roles, old.models, [], { architect: 'gpt-6.2-astra' })))[0]!;
+  const launchSaved = (setup: SavedSetup) => specsOn(
+    toAgentSpecs(toPreset('custom', setup.name, setup.roles), PERMISSIVE, null, undefined, setup.models),
+    { ...codexLaunch, roleModels: setup.codexModels ?? {} },
+  );
+  check('an old setup inherits the Codex default without using its Claude picks', launchSaved(old).every((s) => s.model === 'gpt-6.2-sol'));
+  check('a saved Codex override survives reload and leaves the other row on the default',
+    launchSaved(saved).map((s) => s.model).join() === 'gpt-6.2-astra,gpt-6.2-sol');
   check('Codex maps the plan preset to its read-only sandbox and uses subscription tokens', codex.every((s) => s.provider === 'codex' && s.autonomy.mode === 'plan' && s.autonomy.budgetTokens === 80_000 && s.autonomy.budgetUsd === null));
   check('Codex leaves out generated Conductor tool rules and helper tools', codex.every((s) => !s.autonomy.allowedTools.length && !s.autonomy.disallowedTools.length && !s.helpers));
 
@@ -842,7 +869,7 @@ console.log('\n15 · an engine other than Claude (Amendment 80)');
   check('the default token cap is a cap, and says so', DEFAULT_BUDGET_TOKENS > 0 && describeAutonomy(or[0]!.autonomy).includes('budget 500k tokens a day') && !describeAutonomy(base[0]!.autonomy).includes('tokens'));
 
   const src = readFileSync(new URL('./route.tsx', import.meta.url), 'utf8');
-  check('Spawn sends the specs through specsOn, and the job cap through jobBudgetUsd', /specsOn\(toAgentSpecs\(preset, launchPills, budgetPerAgent, effort, picks, tiers, helpers, launchMode, personas(, listed(, inAll)?)?\), launchOn\)/.test(src) && /const jobBudget = jobBudgetUsd\(budgetPerAgent, specs\.length, caps\);/.test(src) && /budgetUsd: jobBudget,/.test(src));
+  check('Spawn sends the specs through specsOn, and the job cap through jobBudgetUsd', /specsOn\(\s*toAgentSpecs\(preset, launchPills, budgetPerAgent, effort, picks, tiers, helpers, launchMode, personas, listed, inAll\),\s*codexPipeline \? \{ \.\.\.launchOn, roleModels: codexModels, [^\n]+ : launchOn/.test(src) && /const jobBudget = jobBudgetUsd\(budgetPerAgent, specs\.length, caps\);/.test(src) && /budgetUsd: jobBudget,/.test(src));
   check('the engine defaults to Claude, and one that can\'t launch is off with its reason shown', /useState\(CLAUDE\)/.test(src) && /disabled=\{id !== CLAUDE && why !== null\}/.test(src) && /\{providerLabel\(p\.id\)\}: \{p\.unavailable\}/.test(src));
   check("the model picker follows the engine: Claude's catalog, else the engine's visible list or an id when it cannot list", /\{claude \? \(\s*<div className="sp-efforts">\s*<span className="ui-lab">model<\/span>\s*<ModelSelect/.test(src) && /useProviderModels\(claude \? null : provider\)/.test(src) && /<ProviderModelSelect/.test(src) && /theirs\.list\?\.note/.test(src));
   check('the budget field is dollars or tokens, by costUsd, its hint saying it warns and never stops (Amendment 180)', !/ceilingWords/.test(src) && /has\.budget === 'usd' \? \(\s*<span\s+className="sp-pill"\s+aria-pressed=\{budgetPerAgent !== null\}\s+title=\{`[^`]*per day[^`]*never stops it[^`]*`\}\s*>\s*⏱ budget per agent per day \$/.test(src) && /value=\{budgetTok\}/.test(src));
@@ -1087,7 +1114,7 @@ console.log('\n18 · move rows in Spawn to set who each agent waits for (Amendme
       !/writeSetting\([^)]*arranged/.test(route) && !/setCustom\([^)]*arranged/.test(route),
   );
   check('choosing a preset puts its own rows back, and so does the button in the plan', /setPresetId\(id\);\s*setArranged\(null\);/.test(route) && /onClick=\{\(\) => setArranged\(null\)\}/.test(route));
-  check('the Custom editor saves its own rows, not the plan', /withSetup\(saved, setupOf\(name, custom, ownPicks, listedEdit \?\? defaultListed\(personas\)\)\)/.test(route));
+  check('the Custom editor saves its own rows, not the plan', /withSetup\(saved, setupOf\(name, custom, ownPicks, listedEdit \?\? defaultListed\(personas\), codexModels\)\)/.test(route));
   check(
     "the preset's plan rows show their waits for, with the same ticks a Custom row has",
     /<WaitsFor\s+who=\{r\.role\}\s+options=\{rolesAbove\(preset\.roles, i\)\}\s+waits=\{r\.dependsOnRoles \?\? \[\]\}\s+onToggle=\{\(on\) => arrange\(toggleWait\(preset\.roles, i, on\)\)\}/.test(route) &&
@@ -1170,7 +1197,7 @@ console.log('\n19 · a git methodology per launch, and two gaps in Spawn left by
   const wire = readFileSync(new URL('../../../shared/src/wire.ts', import.meta.url), 'utf8');
   check("Spawn's pills are the three choices", /\{METHODS\.map\(\(m, i\) => \{/.test(route) && /onClick=\{\(\) => setMethod\(m\.id\)\}/.test(route) && !/branch in place/.test(route) && !/const ISOLATIONS/.test(route));
   check('(2) shows a name field, and only (2)', /\{method === 'named' && \(\s*<div className="sp-branchrow">/.test(route) && /id="sp-branch"/.test(route));
-  check('the launch checks its name, roles, models, and Codex dependencies', /\(waitForInstructions \|\| prompt\.trim\(\)\.length > 0\) &&\s*projectId !== null &&\s*!busy &&\s*modelsReady &&\s*!codexDependencies &&\s*!customBad &&\s*!singleBad &&\s*methodOk &&\s*stacksWhy === null;/.test(route) && /const methodOk = methodReady\(method, branchName, refused\);/.test(route));
+  check('the launch checks its name, roles, models, and method', /\(waitForInstructions \|\| prompt\.trim\(\)\.length > 0\) &&\s*projectId !== null &&\s*!busy &&\s*modelsReady &&\s*!customBad &&\s*!singleBad &&\s*methodOk &&\s*stacksWhy === null;/.test(route) && /const methodOk = methodReady\(method, branchName, refused\);/.test(route));
   check("the project's default branch is among the names it will not take", /const refused = useMemo\(\(\) => \(selected \? \[selected\.defaultBranch\] : \[\]\), \[selected\]\);/.test(route));
   check('what is sent is launchBody, by launchRequest, with the method and the name', /const launchInput: LaunchInput \| null = useMemo\([\s\S]*?\{\s*projectId,\s*title,\s*prompt,\s*waitForInstructions,\s*method,\s*branch: branchName,/.test(route) && /const request = launchRequest\(launchInput, stacks\);/.test(route) && /return n <= 1 \? \{ path: '\/api\/jobs', body: bodies\[0\]! \}/.test(readFileSync(new URL('./launch.ts', import.meta.url), 'utf8')));
   check('a folder with no git moves the launch to (1), and back to what it had', /forced\.current = method;\s*setMethod\('in_place'\);/.test(route) && /setMethod\(back\);/.test(route));
@@ -1586,7 +1613,7 @@ console.log('\n23 · a Custom setup can orchestrate, and saves the roles it list
   const route = readFileSync(new URL('./route.tsx', import.meta.url), 'utf8');
   check('the list goes under the Custom row that orchestrates, on an engine with helpers', /isCustom\s*\?\s*\(orchestratorRow\(custom\)\?\.role \?\? null\)/.test(route) && /!has\.helpers \|\| codex\s*\?\s*null/.test(route) && /listsRoles && r\.role === listsUnder && \(\s*<Pipeline/.test(route));
   check("the tick is offered only where helpers are, as the preset's list is", /orchestrable=\{has\.helpers\}/.test(route));
-  check('saving takes the list, and loading puts it back (the default for one saved before)', /setupOf\(name, custom, ownPicks, listedEdit \?\? defaultListed\(personas\)\)/.test(route) && /setListedEdit\(s\.listed \? \[\.\.\.s\.listed\] : null\)/.test(route));
+  check('saving takes the list, and loading puts it back (the default for one saved before)', /setupOf\(name, custom, ownPicks, listedEdit \?\? defaultListed\(personas\), codexModels\)/.test(route) && /setListedEdit\(s\.listed \? \[\.\.\.s\.listed\] : null\)/.test(route));
   check("Custom's one-agent note says its own row launches plainly", /alone: `No role listed, so \$\{r\.role\} launches as an ordinary agent and nothing orchestrates/.test(route));
   const editor = readFileSync(new URL('./CustomSetup.tsx', import.meta.url), 'utf8');
   check('each Custom row has the tick, which sets one orchestrator through withOrchestrator', /\{orchestrable && \(\s*<label className="sp-corch"/.test(editor) && /onChange=\{\(e\) => onChange\(withOrchestrator\(roles, i, e\.target\.checked\)\)\}/.test(editor) && /checked=\{r\.orchestrates === true\}/.test(editor));
