@@ -1817,3 +1817,48 @@
   color: var(--ink3);
   white-space: nowrap;
 }
+
+/* ── the Project screen's All projects (Amendment 242) ───────────────────────── */
+
+/* On: plainly so, as Actions' and Needs you's switches are (Amendment 240). */
+.pj-allswitch.is-on {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--proj-sky) 22%, transparent);
+  border-color: var(--proj-sky);
+  font-weight: 600;
+}
+
+/* Each project, under its name and colour bar, then its jobs' lanes. */
+.pj-allproj {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 22px;
+}
+
+.pj-allhead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: inherit;
+  font-family: var(--mono);
+  font-size: var(--fs-md);
+  text-align: left;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  box-shadow: inset 4px 0 0 var(--proj, var(--line2));
+  padding: 4px 8px 6px 14px;
+  cursor: pointer;
+}
+
+.pj-allhead:hover b {
+  text-decoration: underline;
+}
+
+.pj-allnone {
+  margin: 0;
+  padding-left: 14px;
+  color: var(--ink3);
+}

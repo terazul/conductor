@@ -218,6 +218,12 @@ const fcss = src('../fleet/fleet.css');
 check('the spend line gives way, the buttons do not, and they wrap rather than leave the card', /\.fl-card-foot \{\s*flex-wrap: wrap;/.test(fcss) && /\.fl-card-spend \{\s*flex: 1 1 12ch;\s*min-width: 0;\s*overflow: hidden;\s*text-overflow: ellipsis;/.test(fcss) && /\.fl-card-actions \{[^}]*flex: none;/.test(fcss));
 check('the card still has its … menu with ✎ edit project', /✎ edit project/.test(src('../fleet/card.tsx')) && /<CardMenu\s/.test(src('../fleet/card.tsx')));
 
+console.log('\n21 · All projects on the Project screen too (Amendment 242)');
+const pj = src('../fleet/project.tsx');
+check('its own switch, kept as a setting, plainly on when on', /writeSetting\(PROJECTS_ALL_KEY, allProjects \? null : 'true'\)/.test(pj) && /\{allProjects \? '✓ All projects' : 'All projects'\}/.test(pj) && /\.pj-allswitch\.is-on \{[^}]*var\(--proj-sky\)/.test(src('../fleet/fleet.css')));
+check('on, every project\'s jobs and lanes in the left menu\'s order; a project\'s name opens its own page', /<AllProjectsPage projects=\{ordered\}/.test(pj) && /<JobGroup\s/.test(pj.slice(pj.indexOf('function AllProjectsPage'))) && /writeSetting\(PROJECTS_ALL_KEY, null\);\s*openProject\(id\);/.test(pj));
+check('and the switch sits on the one-project page too, to turn it on', /<div className="fl-panehead-r">\s*\{allSwitch\}/.test(pj));
+
 console.log(
   failures === 0
     ? '\nAmendment 224 web verify: PASS — a group reads New, Active, Hold or Done from its items; an item is edited only while New or Assigned; groups by name, items in your order, dragged; given only to the project\'s own agents; the navigator lists them first, its sections alphabetical; 3 opens the screen, between Project and Agent.'

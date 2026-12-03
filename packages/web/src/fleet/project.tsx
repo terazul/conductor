@@ -13,8 +13,10 @@
  */
 
 import { useScope } from '../shell/scope.js';
+import { PROJECTS_ALL_KEY, allOn, useNavOrderedProjects } from '../shell/navorder.js';
+import { useSetting, writeSetting } from '../lib/settings.js';
 import { useEffect, useMemo, useState } from 'react';
-import type { Agent, AgentStatus, Alert, Job, PendingRequest } from '@conductor/shared';
+import type { Agent, AgentStatus, Alert, Job, PendingRequest, Project } from '@conductor/shared';
 import { rollupStatus } from '@conductor/shared';
 import {
   rollupStatuses,
@@ -36,6 +38,7 @@ import {
   SCREEN,
   openFiles,
   openPreview,
+  openProject,
   openSpawn,
   highlight,
   recall,
@@ -257,6 +260,84 @@ function worstOf(agents: Agent[], alerts: readonly Alert[]): AgentStatus {
   return rollupStatus(rollupStatuses(agents, alerts));
 }
 
+/**
+ * Every project on one page (Amendment 242), in the navigator's order: each under its name and colour bar, with
+ * its status, then its jobs, newest first, each with its agents' lanes, as the one-project page draws them. A
+ * project's name turns the switch off and opens its own page.
+ */
+function AllProjectsPage({
+  projects,
+  agents,
+  jobs,
+  pending,
+  allSwitch,
+}: {
+  projects: Project[];
+  agents: Agent[];
+  jobs: Job[];
+  pending: PendingRequest[];
+  allSwitch: React.ReactNode;
+}) {
+  const colors = useMemo(() => projectColors(projects), [projects]);
+  const open = (id: string): void => {
+    writeSetting(PROJECTS_ALL_KEY, null);
+    openProject(id);
+  };
+  return (
+    <div className="fl-screen">
+      <div className="fl-pane">
+        <div className="fl-panehead">
+          <span className="ui-crumb">
+            <b>all projects</b>
+          </span>
+          <span className="pj-headspend">{projects.length} projects</span>
+          <div className="fl-panehead-r">{allSwitch}</div>
+        </div>
+        <div className="fl-panebody is-lanes">
+          {projects.map((p) => {
+            const mine = jobs.filter((j) => j.projectId === p.id).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+            const theirs = agents.filter((a) => a.projectId === p.id);
+            const working = theirs.filter((a) => a.status === 'working').length;
+            const blocked = pending.filter((r) => r.projectId === p.id).length;
+            return (
+              <section key={p.id} className={`pj-allproj ${projClass(colors.get(p.id))}`}>
+                <button type="button" className="pj-allhead" onClick={() => open(p.id)} title={`Open ${p.name}'s own page`}>
+                  <b>{p.name}</b>
+                  {blocked > 0 ? (
+                    <Tag tone="need">{blocked} blocked on you</Tag>
+                  ) : working > 0 ? (
+                    <Tag tone="live">{working} working</Tag>
+                  ) : (
+                    <Tag tone="idle">{theirs.length === 0 ? 'no agents' : 'done'}</Tag>
+                  )}
+                  <span className="pj-headspend">
+                    {mine.length} {mine.length === 1 ? 'job' : 'jobs'}
+                  </span>
+                </button>
+                {mine.length === 0 ? (
+                  <p className="pj-allnone">No jobs in this project.</p>
+                ) : (
+                  mine.map((j) => (
+                    <JobGroup
+                      key={j.id}
+                      job={j}
+                      agents={theirs.filter((a) => a.jobId === j.id)}
+                      pending={pending.filter((r) => r.projectId === p.id)}
+                      selected={false}
+                      onSelect={() => open(p.id)}
+                      finished={false}
+                    />
+                  ))
+                )}
+              </section>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function ProjectScreen() {
   const projects = useProjects();
   const routed = useNavParams(SCREEN.project)['projectId'];
@@ -362,13 +443,33 @@ export function ProjectScreen() {
     [jobs, agents],
   );
 
+  // Its own All projects switch (Amendment 242), as Actions and Needs you have: on, every project's jobs and
+  // lanes on one page, in the navigator's order, whatever the navigator has chosen.
+  const allProjects = allOn(useSetting(PROJECTS_ALL_KEY));
+  const ordered = useNavOrderedProjects();
+  const allSwitch = (
+    <button
+      type="button"
+      className={`fl-btn is-ghost pj-allswitch${allProjects ? ' is-on' : ''}`}
+      aria-pressed={allProjects}
+      title={allProjects ? 'Back to the project chosen in the left menu' : "Every project's jobs and agents on one page, in the left menu's order"}
+      onClick={() => writeSetting(PROJECTS_ALL_KEY, allProjects ? null : 'true')}
+    >
+      {allProjects ? '✓ All projects' : 'All projects'}
+    </button>
+  );
+
+  if (projects.length > 0 && (allProjects || !project)) {
+    return <AllProjectsPage projects={ordered} agents={allAgents} jobs={allJobs} pending={allPending} allSwitch={allSwitch} />;
+  }
+
   if (!project) {
     return (
       <div className="fl-screen">
         <div className="fl-pane">
           <div className="fl-empty">
-            <p className="fl-empty-h">{projects.length === 0 ? 'No projects yet.' : 'All projects are selected.'}</p>
-            <p>{projects.length === 0 ? 'Add one on Fleet.' : 'Choose a project in the left menu to see its page.'}</p>
+            <p className="fl-empty-h">No projects yet.</p>
+            <p>Add one on Fleet.</p>
           </div>
         </div>
       </div>
@@ -485,6 +586,7 @@ export function ProjectScreen() {
           </span>
 
           <div className="fl-panehead-r">
+            {allSwitch}
             <button
               type="button"
               className="fl-btn is-ghost"

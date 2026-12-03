@@ -200,6 +200,16 @@ path; and precedence is `deny` > `defer` > `ask` > `allow`.
 because Amendment 148 was published first from another session. Their commit messages keep the
 old numbers.*
 
+### Amendment 242 — **All projects on the Project screen too**
+
+Asked 3 Dec: *"On projects top menu, let me select 'All Projects' there as well, like I can do in Actions."* The
+Project screen has its own **All projects** switch (`conductor.projectAllProjects`, shell/navorder.ts), in its head
+beside + spawn agent, as Actions and Needs you have (Amendment 238), plainly on when on (Amendment 240). On, or with
+no project chosen: `AllProjectsPage`, every project in the navigator's order under its name and colour bar, with
+its status and its jobs, newest first, each its agents' lanes (`JobGroup`, as the one-project page); a project's
+name turns the switch off and opens its page. Checked in a browser: on lists the ten projects and their lanes,
+off returns to the navigator's project.
+
 ### Amendment 241 — **A Fleet card's buttons stay on the card**
 
 Action #11: *"On the Fleet cards, I seem to have lost the ability to edit the project. The functionality is either
