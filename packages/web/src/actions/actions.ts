@@ -1,3 +1,4 @@
+import { actionAgentIdle } from '@conductor/shared';
 /**
  * Actions (Amendment 224): what the screen and the navigator read. Pure, so
  * actions/verify.ts checks it; the calls are in actions/endpoints.ts.
@@ -74,20 +75,15 @@ export function agentLabelMap(
 
 /** An Active item whose agent ended its turn (Amendment 230): it stopped mid-way, and nothing will wake it. */
 export function stalledItem(item: Pick<ActionItem, 'status' | 'agentId'>, agents: readonly Pick<Agent, 'id' | 'status'>[]): boolean {
-  return item.status === 'active' && agents.find((a) => a.id === item.agentId)?.status === 'done';
+  const owner = agents.find((a) => a.id === item.agentId);
+  return item.status === 'active' && !!owner && actionAgentIdle(owner.status);
 }
 
-/**
- * Why an item is blocked (Amendment 231), or null: what its agent needs, when it called `action_blocked`;
- * or that its agent stopped mid-way, when it ended its turn with the item still Active (Amendment 230).
- * Either way the item reads as Blocked, and Needs You has a card for it.
- */
-export function blockedWhy(item: Pick<ActionItem, 'status' | 'agentId' | 'blockedReason'>, agents: readonly Pick<Agent, 'id' | 'status'>[]): string | null {
-  if (item.status === 'hold' && item.blockedReason) return item.blockedReason;
-  return stalledItem(item, agents) ? 'Its agent stopped with this still Active. Needs You has what it said.' : null;
+/** An explicit block keeps the reason the agent recorded. */
+export function blockedWhy(item: Pick<ActionItem, 'status' | 'agentId' | 'blockedReason'>, _agents: readonly Pick<Agent, 'id' | 'status'>[]): string | null {
+  return item.status === 'hold' ? item.blockedReason ?? null : null;
 }
 
-/** Whether any item of a group is blocked: the group reads as Blocked. */
 export function groupBlocked(group: Pick<ActionGroup, 'items'>, agents: readonly Pick<Agent, 'id' | 'status'>[]): boolean {
   return group.items.some((i) => blockedWhy(i, agents) !== null);
 }

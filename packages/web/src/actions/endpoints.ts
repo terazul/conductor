@@ -1,6 +1,6 @@
 /** The Actions routes (Amendment 224), each answering with the project, which every tab is sent too. */
 
-import type { Project } from '@conductor/shared';
+import type { ActionDependencies, Project } from '@conductor/shared';
 import { api } from '../lib/feed.js';
 
 type Sent = Promise<{ project: Project }>;
@@ -15,12 +15,12 @@ export const deleteGroup = (projectId: string, groupId: string): Sent =>
   api(`${base(projectId)}/groups/${id(groupId)}`, { method: 'DELETE' });
 export const orderItems = (projectId: string, groupId: string, itemIds: string[]): Sent =>
   api(`${base(projectId)}/groups/${id(groupId)}/order`, { method: 'PUT', body: { itemIds } });
-export const addItem = (projectId: string, groupId: string, item: { name: string; description: string; priority: number }): Sent =>
+export const addItem = (projectId: string, groupId: string, item: { name: string; description: string; priority: number; dependencies?: ActionDependencies }): Sent =>
   api(`${base(projectId)}/groups/${id(groupId)}/items`, { method: 'POST', body: item });
 export const patchItem = (
   projectId: string,
   itemId: string,
-  patch: { name?: string; description?: string; priority?: number; held?: boolean },
+  patch: { name?: string; description?: string; priority?: number; held?: boolean; dependencies?: ActionDependencies },
 ): Sent => api(`${base(projectId)}/items/${id(itemId)}`, { method: 'PATCH', body: patch });
 export const deleteItem = (projectId: string, itemId: string): Sent =>
   api(`${base(projectId)}/items/${id(itemId)}`, { method: 'DELETE' });
@@ -37,3 +37,6 @@ export const assign = (
   api(`${base(projectId)}/assign`, { method: 'POST', body: { agentId, ...target } });
 export const unassign = (projectId: string, target: { groupId: string } | { itemId: string }): Sent =>
   api(`${base(projectId)}/unassign`, { method: 'POST', body: target });
+
+export const startItem = (projectId: string, itemId: string): Sent =>
+  api(`${base(projectId)}/items/${id(itemId)}/start`, { method: 'POST', body: {} });

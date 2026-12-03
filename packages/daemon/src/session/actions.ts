@@ -17,13 +17,22 @@ import { randomUUID } from 'node:crypto';
 import {
   ACTION_DESCRIPTION_MAX,
   ACTION_NAME_MAX,
+  actionAgentIdle,
   actionEditable,
   actionGroupStatus,
+  type ActionDependencies,
   type ActionGroup,
   type ActionItem,
   type ActionStatus,
+  type AgentStatus,
 } from '@conductor/shared';
 import { row, rows, type Db } from '../db/index.js';
+
+export const ACTION_DECISION_INSTRUCTIONS =
+  'If you need a user decision to finish an Action, put the exact question in Needs You before ending your turn. ' +
+  'Include the choices and their consequences when known. Use your engine’s structured question tool to wait for an answer and continue. ' +
+  'If you are setting the Action aside, or the structured tool is unavailable, use action_blocked(number, reason) with the question as the reason. ' +
+  'Use one of these paths for each decision. A question in chat alone will not reach Needs You.';
 
 export class ActionError extends Error {
   constructor(message: string, readonly status: 400 | 404 | 409 = 400) {
@@ -59,6 +68,7 @@ interface ItemRow {
   close_summary: string | null;
   /** 420_action_blocked.sql: undefined on a database from before it. */
   blocked_reason?: string | null;
+  dependencies?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -68,7 +78,49 @@ function agentThere(db: Db, id: string | null): id is string {
   return id !== null && row<{ id: string }>(db.prepare('SELECT id FROM agents WHERE id = ?').get(id)) !== undefined;
 }
 
-const toItem = (db: Db, r: ItemRow): ActionItem => ({
+function dependencyNumbers(item: ItemRow, project: ItemRow[]): number[] {
+  if (!item.dependencies) return [];
+  const waits = JSON.parse(item.dependencies) as ActionDependencies;
+  return waits === 'group' ? project.filter((i) => i.group_id === item.group_id && i.id !== item.id).map((i) => i.number) : waits;
+}
+
+function waitingOn(item: ItemRow, project: ItemRow[]): number[] {
+  if (!item.dependencies) return [];
+  const closed = new Set(project.filter((i) => i.status === 'closed').map((i) => i.number));
+  return dependencyNumbers(item, project).filter((n) => !closed.has(n));
+}
+
+function projectItems(db: Db, projectId: string): ItemRow[] {
+  return rows<ItemRow>(db.prepare('SELECT * FROM action_items WHERE project_id = ? ORDER BY number').all(projectId));
+}
+
+function dependenciesOf(item: ItemRow, project: ItemRow[], raw: unknown): string | null {
+  if (raw !== 'group' && (!Array.isArray(raw) || raw.some((n) => !Number.isSafeInteger(n)))) {
+    throw new ActionError('Dependencies must be Action numbers or every other item in the group.');
+  }
+  const dependencies = raw === 'group' ? raw : [...new Set(raw as number[])];
+  if (dependencies !== 'group' && dependencies.some((n) => !project.some((i) => i.number === n))) {
+    throw new ActionError('Each dependency must be an Action in this project.');
+  }
+  if (dependencies.length === 0) return null;
+  const saved = JSON.stringify(dependencies);
+  const graph = project.map((i) => i.id === item.id ? { ...i, dependencies: saved } : i);
+  const edges = new Map(graph.map((i) => [i.number, dependencyNumbers(i, graph)]));
+  const visiting = new Set<number>();
+  const visited = new Set<number>();
+  const visit = (number: number): void => {
+    if (visiting.has(number)) throw new ActionError('Action dependencies form a cycle.');
+    if (visited.has(number)) return;
+    visiting.add(number);
+    for (const dep of edges.get(number) ?? []) visit(dep);
+    visiting.delete(number);
+    visited.add(number);
+  };
+  for (const number of edges.keys()) visit(number);
+  return saved;
+}
+
+const toItem = (db: Db, r: ItemRow, project?: ItemRow[]): ActionItem => ({
   id: r.id,
   groupId: r.group_id,
   number: r.number,
@@ -79,6 +131,10 @@ const toItem = (db: Db, r: ItemRow): ActionItem => ({
   ...(agentThere(db, r.agent_id) ? { agentId: r.agent_id } : {}),
   ...(r.close_summary ? { closeSummary: r.close_summary } : {}),
   ...(r.blocked_reason ? { blockedReason: r.blocked_reason } : {}),
+  ...(r.dependencies ? {
+    dependencies: JSON.parse(r.dependencies) as ActionDependencies,
+    waitingOn: waitingOn(r, project ?? projectItems(db, r.project_id)),
+  } : {}),
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 });
@@ -88,7 +144,9 @@ function itemRows(db: Db, groupId: string): ItemRow[] {
 }
 
 function toGroup(db: Db, r: GroupRow): ActionGroup {
-  const items = itemRows(db, r.id).map((i) => toItem(db, i));
+  const group = itemRows(db, r.id);
+  const project = group.some((i) => i.dependencies) ? projectItems(db, r.project_id) : undefined;
+  const items = group.map((i) => toItem(db, i, project));
   return {
     id: r.id,
     projectId: r.project_id,
@@ -226,7 +284,7 @@ function nextNumber(db: Db, projectId: string): number {
 }
 
 /** At the end of its group. Given to the group's agent at once, when the group has one. */
-export function addActionItem(db: Db, groupId: string, body: { name?: unknown; description?: unknown; priority?: unknown }): ActionItem {
+export function addActionItem(db: Db, groupId: string, body: { name?: unknown; description?: unknown; priority?: unknown; dependencies?: unknown }): ActionItem {
   const g = groupRow(db, groupId);
   if (!g) throw new ActionError('no such group', 404);
   const name = actionName(body.name);
@@ -236,10 +294,21 @@ export function addActionItem(db: Db, groupId: string, body: { name?: unknown; d
   const id = newId('act');
   const position = (row<{ p: number | null }>(db.prepare('SELECT MAX(position) AS p FROM action_items WHERE group_id = ?').get(groupId))?.p ?? 0) + 1;
   const agent = agentThere(db, g.agent_id) ? g.agent_id : null;
-  db.prepare(
-    `INSERT INTO action_items (id, group_id, project_id, number, name, description, priority, status, held_from, position, agent_id, close_summary, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, ?, ?)`,
-  ).run(id, groupId, g.project_id, nextNumber(db, g.project_id), name, description, priority, agent ? 'assigned' : 'new', position, agent, at, at);
+  db.exec('SAVEPOINT add_action');
+  try {
+    db.prepare(
+      `INSERT INTO action_items (id, group_id, project_id, number, name, description, priority, status, held_from, position, agent_id, close_summary, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, ?, ?)`,
+    ).run(id, groupId, g.project_id, nextNumber(db, g.project_id), name, description, priority, agent ? 'assigned' : 'new', position, agent, at, at);
+    const created = itemRow(db, id)!;
+    const project = projectItems(db, g.project_id);
+    const dependencies = dependenciesOf(created, project, body.dependencies ?? []);
+    if (dependencies) db.prepare('UPDATE action_items SET dependencies = ? WHERE id = ?').run(dependencies, id);
+    db.exec('RELEASE add_action');
+  } catch (err) {
+    db.exec('ROLLBACK TO add_action; RELEASE add_action');
+    throw err;
+  }
   return getActionItem(db, id)!;
 }
 
@@ -251,12 +320,12 @@ export function addActionItem(db: Db, groupId: string, body: { name?: unknown; d
 export function updateActionItem(
   db: Db,
   id: string,
-  patch: { name?: unknown; description?: unknown; priority?: unknown; held?: unknown },
+  patch: { name?: unknown; description?: unknown; priority?: unknown; held?: unknown; dependencies?: unknown },
 ): { item: ActionItem; stopped: string | null } {
   const r = itemRow(db, id);
   if (!r) throw new ActionError('no such action', 404);
-  const editing = patch.name !== undefined || patch.description !== undefined || patch.priority !== undefined;
-  if (!editing && patch.held === undefined) throw new ActionError('nothing to change: send name, description, priority or held');
+  const editing = patch.name !== undefined || patch.description !== undefined || patch.priority !== undefined || patch.dependencies !== undefined;
+  if (!editing && patch.held === undefined) throw new ActionError('nothing to change: send name, description, priority, dependencies or held');
   if (patch.held !== undefined && typeof patch.held !== 'boolean') throw new ActionError('held is true or false');
   if (editing && !actionEditable(r.status)) {
     throw new ActionError(`#${r.number} is ${r.status}: it can be changed only while it is new or assigned`, 409);
@@ -264,6 +333,7 @@ export function updateActionItem(
   const name = patch.name !== undefined ? actionName(patch.name) : r.name;
   const description = patch.description !== undefined ? actionDescription(patch.description) : r.description;
   const priority = patch.priority !== undefined ? actionPriority(patch.priority) : r.priority;
+  const dependencies = patch.dependencies === undefined ? r.dependencies ?? null : dependenciesOf(r, projectItems(db, r.project_id), patch.dependencies);
   let status = r.status;
   let heldFrom = r.held_from;
   let stopped: string | null = null;
@@ -277,8 +347,8 @@ export function updateActionItem(
     if (status === 'assigned' && !agentThere(db, r.agent_id)) status = 'new';
     heldFrom = null;
   }
-  db.prepare('UPDATE action_items SET name = ?, description = ?, priority = ?, status = ?, held_from = ?, updated_at = ? WHERE id = ?')
-    .run(name, description, priority, status, heldFrom, nowIso(), id);
+  db.prepare('UPDATE action_items SET name = ?, description = ?, priority = ?, status = ?, held_from = ?, updated_at = ?, dependencies = ? WHERE id = ?')
+    .run(name, description, priority, status, heldFrom, nowIso(), dependencies, id);
   // Off hold, it is no longer blocked (Amendment 231): whatever it needed, you are saying it has it.
   if (r.status === 'hold' && status !== 'hold' && r.blocked_reason) db.prepare('UPDATE action_items SET blocked_reason = NULL WHERE id = ?').run(id);
   return { item: getActionItem(db, id)!, stopped };
@@ -341,7 +411,9 @@ export function assignActions(db: Db, agentId: string, target: { groupId?: strin
   }
   const r = target.itemId ? itemRow(db, target.itemId) : undefined;
   if (!r) throw new ActionError('no such action', 404);
-  if (!actionEditable(r.status)) throw new ActionError(`#${r.number} is ${r.status}: only a new or assigned one is given to an agent`, 409);
+  const owner = r.agent_id ? row<{ status: AgentStatus }>(db.prepare('SELECT status FROM agents WHERE id = ?').get(r.agent_id)) : undefined;
+  const stalled = r.status === 'active' && (!owner || actionAgentIdle(owner.status));
+  if (!actionEditable(r.status) && !stalled) throw new ActionError(`#${r.number} is ${r.status}: only a new or assigned one is given to an agent`, 409);
   db.prepare("UPDATE action_items SET status = 'assigned', agent_id = ?, updated_at = ? WHERE id = ?").run(agentId, at, r.id);
 }
 
@@ -354,7 +426,7 @@ export function unassignActions(db: Db, target: { groupId?: string; itemId?: str
   if (target.groupId) {
     const g = groupRow(db, target.groupId);
     if (!g) throw new ActionError('no such group', 404);
-    const told = workingAgents(db, itemRows(db, g.id), g.agent_id);
+    const told = agentThere(db, g.agent_id) ? [g.agent_id] : [];
     db.prepare('UPDATE action_groups SET agent_id = NULL, updated_at = ? WHERE id = ?').run(at, g.id);
     if (g.agent_id) {
       db.prepare("UPDATE action_items SET status = 'new', agent_id = NULL, updated_at = ? WHERE group_id = ? AND agent_id = ? AND status IN ('assigned', 'active')")
@@ -378,13 +450,13 @@ export function unassignActions(db: Db, target: { groupId?: string; itemId?: str
 
 export type NextAction =
   | { kind: 'item'; item: ActionItem; group: string; again: boolean }
-  | { kind: 'none'; held: string[] };
+  | { kind: 'none'; held: string[]; waiting?: number[] };
 
 /**
  * The agent's next item, made active: the one it already has active, else the first assigned to it,
  * its groups by name and each in its order. A held group is passed by, as is a held item.
  */
-export function nextAction(db: Db, agentId: string): NextAction {
+export function nextAction(db: Db, agentId: string, number?: number, claim = true): NextAction {
   const mine = rows<ItemRow & { group_name: string; group_held: number }>(
     db.prepare(
       `SELECT i.*, g.name AS group_name, g.held AS group_held FROM action_items i JOIN action_groups g ON g.id = i.group_id
@@ -392,11 +464,16 @@ export function nextAction(db: Db, agentId: string): NextAction {
     ).all(agentId),
   ).sort((a, b) => byName.compare(a.group_name, b.group_name) || a.position - b.position);
   const open = mine.filter((i) => i.group_held === 0);
-  const pick = open.find((i) => i.status === 'active') ?? open.find((i) => i.status === 'assigned');
-  if (!pick) return { kind: 'none', held: [...new Set(mine.filter((i) => i.group_held === 1).map((i) => i.group_name))] };
+  const project = open.some((i) => i.dependencies) ? projectItems(db, open[0]!.project_id) : [];
+  const available = open.filter((i) => waitingOn(i, project).length === 0);
+  const active = available.find((i) => i.status === 'active');
+  const ready = available.filter((i) => i.status === 'assigned');
+  const pick = number === undefined ? active ?? ready[0] : active ?? ready.find((i) => i.number === number);
+  if (number !== undefined && pick?.number !== number) throw new ActionError('That Action is not ready for this agent.', 409);
+  if (!pick) return { kind: 'none', held: [...new Set(mine.filter((i) => i.group_held === 1).map((i) => i.group_name))], waiting: [...new Set(open.flatMap((i) => waitingOn(i, project)))] };
   const again = pick.status === 'active';
-  if (!again) db.prepare("UPDATE action_items SET status = 'active', updated_at = ? WHERE id = ?").run(nowIso(), pick.id);
-  return { kind: 'item', item: getActionItem(db, pick.id)!, group: pick.group_name, again };
+  if (claim && !again) db.prepare("UPDATE action_items SET status = 'active', updated_at = ? WHERE id = ?").run(nowIso(), pick.id);
+  return { kind: 'item', item: toItem(db, claim && !again ? itemRow(db, pick.id)! : pick, project), group: pick.group_name, again };
 }
 
 /**
@@ -419,6 +496,7 @@ export function closeAction(db: Db, agentId: string, ref: unknown, summary: unkn
   if (r.agent_id !== agentId) throw new ActionError(`#${r.number} is not given to you: leave it`, 409);
   if (r.status === 'hold') throw new ActionError(`#${r.number} was put on hold: stop working on it`, 409);
   if (r.status === 'closed') throw new ActionError(`#${r.number} is already closed`, 409);
+  if (r.dependencies && waitingOn(r, projectItems(db, r.project_id)).length) throw new ActionError(`#${r.number} is still waiting for its dependencies`, 409);
   const text = typeof summary === 'string' ? summary.trim().slice(0, ACTION_DESCRIPTION_MAX) : '';
   if (!text) throw new ActionError('a summary is needed: what you did, and anything left for the user');
   db.prepare("UPDATE action_items SET status = 'closed', close_summary = ?, held_from = NULL, updated_at = ? WHERE id = ?").run(text, nowIso(), r.id);
@@ -457,7 +535,7 @@ export function actionsText(db: Db, agentId: string, group: unknown, agentName: 
   if (groups.length === 0) return "This project has no Actions yet. Add one with action_add.";
   const who = (id: string | undefined) => (id ? (id === agentId ? 'you' : agentName(id)) : null);
   const line = (i: ActionItem) =>
-    `  #${i.number} [${i.status}] P${i.priority} ${i.name}${who(i.agentId) ? ` (${who(i.agentId)})` : ''}`;
+    `  #${i.number} [${i.waitingOn?.length && i.status !== 'closed' ? `waiting on ${i.waitingOn.map((n) => `#${n}`).join(', ')}` : i.status}] P${i.priority} ${i.name}${who(i.agentId) ? ` (${who(i.agentId)})` : ''}`;
   const head = (g: ActionGroup) => {
     const closed = g.items.filter((i) => i.status === 'closed').length;
     return `${g.name}: ${g.status}, ${closed}/${g.items.length} closed${who(g.agentId) ? `, given to ${who(g.agentId)}` : ''}`;

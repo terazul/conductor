@@ -205,6 +205,8 @@ export class CodexBackend implements AgentBackend {
         approvalPolicy, approvalsReviewer: 'user',
         sandbox: readOnly ? 'read-only' : fullAccess ? 'danger-full-access' : 'workspace-write',
         config: {
+          // Conductor can answer requestUserInput through Needs You in ordinary coding turns.
+          'features.default_mode_request_user_input': true,
           mcp_servers: {
             conductor_github: {
               url: github?.url ?? 'http://127.0.0.1:1/',

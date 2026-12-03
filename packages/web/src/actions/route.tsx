@@ -15,8 +15,8 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ActionGroup, ActionItem, Agent, Project, ProjectColor } from '@conductor/shared';
-import { ACTION_DESCRIPTION_MAX, ACTION_NAME_MAX } from '@conductor/shared';
+import type { ActionDependencies, ActionGroup, ActionItem, Agent, Project, ProjectColor } from '@conductor/shared';
+import { ACTION_DESCRIPTION_MAX, ACTION_NAME_MAX, actionAgentIdle } from '@conductor/shared';
 import type { ScreenDef } from '../lib/screens.js';
 import { useAgents, useJobs, useProjects } from '../lib/store.js';
 import { useRoute } from '../shell/Navigator.js';
@@ -41,6 +41,7 @@ import {
   sortItems,
   type ItemSort,
   blockedWhy,
+  stalledItem,
   groupBlocked,
   assignable,
   canEdit,
@@ -61,6 +62,7 @@ import {
   patchGroup,
   patchItem,
   reopenItem,
+  startItem,
   unassign,
 } from './endpoints.js';
 import './actions.css';
@@ -129,6 +131,8 @@ function AssignPick({
   );
 }
 
+type ItemDraft = { name: string; description: string; priority: number; dependencies?: ActionDependencies };
+
 function ItemForm({
   start,
   busy,
@@ -136,16 +140,23 @@ function ItemForm({
   onSave,
   onCancel,
 }: {
-  start: { name: string; description: string; priority: number };
+  start: ItemDraft;
   busy: boolean;
   saveLabel: string;
-  onSave: (item: { name: string; description: string; priority: number }) => Promise<boolean>;
+  onSave: (item: ItemDraft) => Promise<boolean>;
   onCancel?: () => void;
 }) {
   const [draft, setDraft] = useState(start);
+  const [waits, setWaits] = useState(start.dependencies === 'group' ? 'group' : (start.dependencies ?? []).join(', '));
+  const valid = waits === 'group' || !waits.trim() || /^#?\d+(?:[ ,]+#?\d+)*$/.test(waits.trim());
   const save = async () => {
-    if (await onSave({ ...draft, name: draft.name.trim(), description: draft.description.trim() })) {
-      if (!onCancel) setDraft(start);
+    if (!valid || !draft.name.trim()) return;
+    const dependencies = waits === 'group' ? waits : (waits.match(/\d+/g) ?? []).map(Number);
+    if (await onSave({ ...draft, name: draft.name.trim(), description: draft.description.trim(), dependencies })) {
+      if (!onCancel) {
+        setDraft(start);
+        setWaits('');
+      }
     }
   };
   return (
@@ -175,13 +186,31 @@ function ItemForm({
             </option>
           ))}
         </select>
-        <button type="button" className="ac-btn" disabled={busy || !draft.name.trim()} onClick={() => void save()}>
+        <button type="button" className="ac-btn" disabled={busy || !draft.name.trim() || !valid} onClick={() => void save()}>
           {saveLabel}
         </button>
         {onCancel && (
           <button type="button" className="ac-btn" onClick={onCancel}>
             cancel
           </button>
+        )}
+      </div>
+      <div className="ac-form-row ac-dependencies">
+        <input
+          className="ac-input"
+          aria-label="Waits for Actions"
+          aria-invalid={!valid}
+          placeholder="Waits for, e.g. #5, #14, #15"
+          value={waits === 'group' ? '' : waits}
+          disabled={waits === 'group'}
+          onChange={(e) => setWaits(e.target.value)}
+        />
+        <label>
+          <input type="checkbox" checked={waits === 'group'} onChange={(e) => setWaits(e.target.checked ? 'group' : '')} />
+          {' '}After every other item in this group
+        </label>
+        {/^(when done)\b/i.test(draft.name.trim()) && !waits.trim() && (
+          <button type="button" className="ac-btn" onClick={() => setWaits('group')}>Use “when done” as a group dependency</button>
         )}
       </div>
       <textarea
@@ -202,6 +231,7 @@ function ItemRow({
   group,
   item,
   agents,
+  allAgents,
   dragging,
   setDragging,
   focused,
@@ -215,6 +245,7 @@ function ItemRow({
   group: ActionGroup;
   item: ActionItem;
   agents: Agent[];
+  allAgents: readonly Agent[];
   dragging: string | null;
   setDragging: (id: string | null) => void;
   /** The item a link named (the navigator's): open, and scrolled to. */
@@ -238,6 +269,14 @@ function ItemRow({
   const [editing, setEditing] = useState(false);
   const who = agentName(labels, item.agentId);
   const move = holdMove(item);
+  const owner = allAgents.find((agent) => agent.id === item.agentId);
+  const stalled = stalledItem(item, allAgents);
+  const waits = item.status !== 'closed' && item.waitingOn?.length ? item.waitingOn.map((n) => `#${n}`).join(', ') : null;
+  const ready = !group.held && !waits && item.status === 'assigned' && owner && actionAgentIdle(owner.status) &&
+    !project.actions?.some((g) => !g.held && g.items.some((i) => i.agentId === owner.id && i.status === 'active' && !i.waitingOn?.length));
+  const ended = owner?.endedAt ? new Date(owner.endedAt).toLocaleString() : '';
+  const stalledLabel = `Stalled: ${who ?? 'agent'}’s session ended${ended ? ` ${ended}` : ''}`;
+
   return (
     <li
       ref={row}
@@ -283,10 +322,20 @@ function ItemRow({
           <span className="ac-status is-blocked" title={`Blocked: ${blocked}`}>
             Blocked
           </span>
+        ) : stalled ? (
+          <span className="ac-status is-stalled" title={stalledLabel}>{stalledLabel}</span>
+        ) : waits ? (
+          <span className="ac-status is-waiting">Waiting on {waits}</span>
         ) : (
           <span className={`ac-status is-${item.status}`}>{ITEM_STATUS[item.status]}</span>
         )}
         {who && <span className="ac-who" title="The agent it is given to">{who}</span>}
+        {(ready || (stalled && !group.held && !waits)) && (
+          <button type="button" className="ac-btn" disabled={cmd.busy}
+            onClick={() => { setOpen(true); void cmd.run(stalled ? 'Resuming' : 'Starting', () => startItem(project.id, item.id)); }}>
+            {stalled ? 'Resume' : `Start ${who} on #${item.number}`}
+          </button>
+        )}
       </div>
       {open && !editing && (
         <div className="ac-item-body">
@@ -307,11 +356,11 @@ function ItemRow({
                 edit
               </button>
             )}
-            {canEdit(item) && (
+            {(canEdit(item) || stalled) && (
               <AssignPick
                 agents={agents.filter((a) => a.id !== item.agentId)}
                 cmd={cmd}
-                label={`Give #${item.number} alone to an agent`}
+                label={stalled ? `Reassign #${item.number}` : `Give #${item.number} alone to an agent`}
                 give={(agentId) => assign(project.id, agentId, { itemId: item.id })}
                 labels={labels}
               />
@@ -328,7 +377,7 @@ function ItemRow({
                 disabled={cmd.busy}
                 onClick={() => void cmd.run(move === 'hold' ? 'Holding it' : 'Taking it off hold', () => patchItem(project.id, item.id, { held: move === 'hold' }))}
               >
-                {move === 'hold' ? 'hold' : 'off hold'}
+                {move === 'hold' ? 'Put on hold' : 'off hold'}
               </button>
             )}
             {item.status === 'closed' && (
@@ -342,7 +391,7 @@ function ItemRow({
       )}
       {editing && (
         <ItemForm
-          start={{ name: item.name, description: item.description, priority: item.priority }}
+          start={{ name: item.name, description: item.description, priority: item.priority, ...(item.dependencies ? { dependencies: item.dependencies } : {}) }}
           busy={cmd.busy}
           saveLabel="save"
           onCancel={() => setEditing(false)}
@@ -406,7 +455,7 @@ function GroupPane({ project, group, agents, itemId, sort }: { project: Project;
         <span className="ac-grow" />
         {owner ? (
           <>
-            <span className="ac-who" title="The agent the group is given to">{owner}</span>
+            <span className="ac-who" title="Default owner for new items">Default owner: {owner}</span>
             <button type="button" className="ac-btn" disabled={cmd.busy} title="Take the group back from its agent" onClick={() => void cmd.run('Taking the group back', () => unassign(project.id, { groupId: group.id }))}>
               unassign
             </button>
@@ -486,7 +535,7 @@ function GroupPane({ project, group, agents, itemId, sort }: { project: Project;
           }}
         >
           {sortItems(group.items, sort).map((item) => (
-            <ItemRow key={item.id} project={project} group={group} item={item} agents={agents} dragging={dragging} setDragging={setDragging} focused={item.id === itemId} labels={labels} blocked={blockedWhy(item, allAgents)} picked={picked.has(item.id)} canDrag={sort === 'order'} onPick={(on) => setPicked((was) => {
+            <ItemRow key={item.id} project={project} group={group} item={item} agents={agents} allAgents={allAgents} dragging={dragging} setDragging={setDragging} focused={item.id === itemId} labels={labels} blocked={blockedWhy(item, allAgents)} picked={picked.has(item.id)} canDrag={sort === 'order'} onPick={(on) => setPicked((was) => {
               const next = new Set(was);
               if (on) next.add(item.id);
               else next.delete(item.id);
@@ -532,6 +581,8 @@ function AllActions({ projects, agents, colors, sort }: { projects: Project[]; a
                   <ol className="ac-allitems">
                     {sortItems(g.items, sort).map((i) => {
                       const blocked = blockedWhy(i, agents);
+                      const stalled = stalledItem(i, agents);
+                      const waits = i.status !== 'closed' && i.waitingOn?.length ? i.waitingOn.map((n) => `#${n}`).join(', ') : null;
                       const who = agentName(labels, i.agentId);
                       return (
                         <li key={i.id}>
@@ -539,7 +590,7 @@ function AllActions({ projects, agents, colors, sort }: { projects: Project[]; a
                             <span className="ac-num">#{i.number}</span>
                             <span className="ac-allname">{i.name}</span>
                             <span className={`ac-prio p${i.priority}`}>P{i.priority}</span>
-                            <span className={`ac-status is-${blocked ? 'blocked' : i.status}`}>{blocked ? 'Blocked' : ITEM_STATUS[i.status]}</span>
+                            <span className={`ac-status is-${blocked ? 'blocked' : i.status}`}>{blocked ? 'Blocked' : stalled ? 'Stalled' : waits ? `Waiting on ${waits}` : ITEM_STATUS[i.status]}</span>
                             {who && <span className="ac-who">{who}</span>}
                           </button>
                         </li>

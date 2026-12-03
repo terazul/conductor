@@ -21,7 +21,8 @@
  *   merged       its agent's setting merged it and cleaned up: information (Amendment 144)
  *   folder_gone  a message to an agent was refused because its job's worktree is gone, and the
  *                agent did not fail, so `failed` doesn't say so (Amendment 199)
- *   action_stalled an agent ended its turn `done` with one of its Actions still Active (Amendment 230)
+ *   action_stalled an agent's session ended with one of its Actions still Active
+ *   action_ready an idle agent has a ready Action the user can start
  *   action_blocked an agent said it is blocked on one of its Actions, which it put on hold (Amendment 231)
  *
  * Failures, old budget pauses and dead servers are DERIVED from what is stored: the agent's
@@ -46,6 +47,7 @@ import {
   type Event,
   type RetryCause,
   type StatusPayload,
+  actionAgentIdle,
   PROVIDER_BUDGETS_KEY,
   MONTH_CORRECTION_KEY,
 } from '@conductor/shared';
@@ -54,6 +56,7 @@ import { eventLog } from '../eventlog.js';
 import { hub, registerSnapshotContributor } from '../hub.js';
 import { preview } from '../preview/index.js';
 import { onServersChanged } from '../preview/registry.js';
+import { nextAction } from './actions.js';
 import { agentBudget, budgetStop, jobCap } from './budget.js';
 import { RETRY_ALERT_FROM, classifyRetry, onRetryChanged, retryBook } from './retry.js';
 import { onOutageChanged, outages } from './outage.js';
@@ -176,6 +179,7 @@ export class Alerts {
       ...this.#blockedDeps(),
       ...this.#heldHandoffs(),
       ...this.#stalledActions(),
+      ...this.#readyActions(),
       ...this.#blockedActions(),
       ...this.#serversDown(),
       ...this.#folderGone(),
@@ -733,12 +737,8 @@ export class Alerts {
   }
 
   /**
-   * Agents that ended their turn `done` with one of their Actions still Active (Amendment 230). Nothing
-   * wakes such an agent, and its group waits behind the item, so it says nothing unless this does: the
-   * agent gave its reason in its last reply, which is the alert's detail. One alert per item. Derived
-   * from the item and the agent's status, so it clears itself when the item is closed, held, taken back
-   * or deleted, or the agent works again; its id carries the agent's last status event, so a dismissal
-   * lasts until it stops again. A failed agent has its own alert.
+   * An ended session left an Action active. The alert clears when it leaves Active or
+   * its agent runs again, and a dismissal lasts until there is a new status event.
    */
   #stalledActions(): Alert[] {
     let stalled: { id: string; number: number; name: string; project_id: string; agent_id: string; job_id: string }[];
@@ -746,7 +746,8 @@ export class Alerts {
       stalled = this.#db
         .prepare(
           `SELECT i.id, i.number, i.name, i.project_id, a.id AS agent_id, a.job_id FROM action_items i
-             JOIN agents a ON a.id = i.agent_id WHERE i.status = 'active' AND a.status = 'done' ORDER BY i.number`,
+             JOIN agents a ON a.id = i.agent_id JOIN action_groups g ON g.id = i.group_id
+             WHERE i.status = 'active' AND g.held = 0 AND a.status IN ('done', 'failed', 'stopped', 'paused') ORDER BY i.number`,
         )
         .all() as typeof stalled;
     } catch {
@@ -760,7 +761,7 @@ export class Alerts {
       return {
         id: `action_stalled:${s.id}:${last?.seq ?? 0}`,
         kind: 'action_stalled' as const,
-        cause: 'stopped with an Action active',
+        cause: 'session ended with an Action active',
         projectId: s.project_id,
         jobId: s.job_id,
         agentIds: [s.agent_id],
@@ -770,6 +771,29 @@ export class Alerts {
         actionItemId: s.id,
         ...(said ? { detail: said.length > 1200 ? `${said.slice(0, 1200)}…` : said } : {}),
       };
+    });
+  }
+
+  /** One start offer per idle owner, for the first ready item in its queue. */
+  #readyActions(): Alert[] {
+    if (!row(this.#db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'action_items'").get())) return [];
+    return listAgents(this.#db).flatMap((agent): Alert[] => {
+      if (!actionAgentIdle(agent.status)) return [];
+      const next = nextAction(this.#db, agent.id, undefined, false);
+      if (next.kind !== 'item' || next.again) return [];
+      const { item } = next;
+      return [{
+        id: `action_ready:${item.id}:${agent.id}`,
+        kind: 'action_ready',
+        cause: 'ready to start',
+        projectId: agent.projectId,
+        jobId: agent.jobId,
+        agentIds: [agent.id],
+        since: item.updatedAt,
+        actionNumber: item.number,
+        actionName: item.name,
+        actionItemId: item.id,
+      }];
     });
   }
 

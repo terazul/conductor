@@ -219,6 +219,14 @@
   align-items: center;
 }
 
+.ac-dependencies {
+  flex-wrap: wrap;
+}
+
+.ac-dependencies .ac-input {
+  min-width: min(100%, 12rem);
+}
+
 /*
  * Not `flex: 1` as the one-line inputs are: in the form's column that sized it from the form, so dragging
  * it taller grew past its box. Its own height, so the form, its item and the pane grow with it.
@@ -341,6 +349,17 @@
 
 .ac-status {
   color: var(--ink3);
+}
+
+.ac-status.is-stalled,
+.ac-status.is-waiting {
+  max-width: min(45%, 22rem);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ac-status.is-stalled {
+  color: var(--need);
 }
 
 .ac-status.is-assigned {

@@ -128,15 +128,22 @@ console.log('\n9 · an agent that stopped mid-Action (Amendment 230)');
 check('Active under an agent that ended its turn is stalled; under one working, or not Active, it is not', stalledItem({ status: 'active', agentId: 'a1' }, [{ id: 'a1', status: 'done' }]) && !stalledItem({ status: 'active', agentId: 'a1' }, [{ id: 'a1', status: 'working' }]) && !stalledItem({ status: 'assigned', agentId: 'a1' }, [{ id: 'a1', status: 'done' }]));
 const stall = { id: 'action_stalled:i5:9', kind: 'action_stalled' as const, cause: 'stopped with an Action active', projectId: 'p', jobId: 'j', agentIds: ['a1'], since: 'x', actionNumber: 5, actionName: 'Paste a reservation', actionItemId: 'i5', detail: 'Needs an MX record.' };
 const devAgent = agent('a1', { status: 'done' });
-check('the card says who stopped on which, and that its group waits', JSON.stringify(alertTitle(stall, [devAgent])) === JSON.stringify({ head: 'developer', subject: 'is blocked: it stopped with #5 Paste a reservation still active, so its group waits' }));
+check('the card names the stalled Action and its agent', JSON.stringify(alertTitle(stall, [devAgent])) === JSON.stringify({ head: 'developer', subject: 'has a stalled Action: its session ended with #5 Paste a reservation still active' }));
 check('its buttons: carry on, hold it and go on, open the agent, dismiss', alertActions(stall, [devAgent]).map((a) => a.id).join() === 'action_carry_on,action_hold,open,dismiss');
 check('the agent\'s reason is on the card, as "it said"', /alert\.kind === 'action_stalled' && alert\.detail !== undefined && <Kv k="it said"/.test(src('../attention/AlertCard.tsx')));
 check('hold only holds: the daemon sends the agent on to its next', /case 'action_hold':[\s\S]{0,200}patchItem\(a\.projectId, a\.itemId, \{ held: true \}\), SENT\)/.test(src('../attention/AlertCard.tsx')));
 
+const ready = { ...stall, id: 'action_ready:i5:a1:t', kind: 'action_ready' as const };
+check('a ready Action offers the same start endpoint as Resume', alertActions(ready, [devAgent])[0]?.id === 'action_carry_on' &&
+  /startItem\(a\.projectId, a\.itemId\)/.test(src('../attention/AlertCard.tsx')));
+check('the Actions screen shows waiting numbers, a start button and stalled recovery',
+  screenSrc.includes('Waiting on {waits}') && screenSrc.includes('Start ${who} on #${item.number}') &&
+  screenSrc.includes('Reassign #${item.number}') && screenSrc.includes('session ended${ended'));
+
 console.log('\n10 · a blocked task says so (Amendment 231)');
 const held = { status: 'hold' as const, agentId: 'a1', blockedReason: 'Needs an MX record.' };
 check('an item its agent blocked reads as Blocked, with what it needs', blockedWhy(held, [{ id: 'a1', status: 'working' }]) === 'Needs an MX record.');
-check('and one whose agent stopped mid-way does too; a plain hold does not', blockedWhy({ status: 'active', agentId: 'a1' }, [{ id: 'a1', status: 'done' }]) !== null && blockedWhy({ status: 'hold', agentId: 'a1' }, [{ id: 'a1', status: 'done' }]) === null);
+check('a stalled item and a plain hold do not read as Blocked', blockedWhy({ status: 'active', agentId: 'a1' }, [{ id: 'a1', status: 'done' }]) === null && blockedWhy({ status: 'hold', agentId: 'a1' }, [{ id: 'a1', status: 'done' }]) === null);
 check('a group with a blocked item reads as Blocked', groupBlocked({ items: [item(1, 'closed'), { ...item(2, 'hold'), blockedReason: 'x' }] }, []) && !groupBlocked({ items: [item(1, 'hold')] }, []));
 const navBlocked = navTree([{ id: 'p', name: 'web', path: '/w', actions: [group('G', [{ ...item(3, 'hold', 'a1'), blockedReason: 'needs DNS' }])] }], [], [], []);
 check('the navigator marks the item and its group Blocked', navBlocked[0]!.actions[0]!.blocked && navBlocked[0]!.actions[0]!.items[0]!.blocked);

@@ -144,6 +144,7 @@ export interface AgentControl {
    * count against the slot limit, so the supervisor recounts and may start queued work.
    */
   slotsChanged?(): void;
+  actionQuestion?(agentId: string): { number: number; blocked: boolean } | undefined;
   /** Relaunch a parked agent with options.resume so its pending call proceeds. */
   resumeParked(agentId: string): void;
   /** True while a query() is iterating for this agent. */
@@ -386,6 +387,11 @@ export class Arbiter {
 
     const isQuestion = ask.toolName === 'AskUserQuestion';
     const questions = isQuestion ? extractQuestions(ask.input) : undefined;
+    const action = questions?.length ? this.#control?.actionQuestion?.(agent.id) : undefined;
+    if (action?.blocked) return { behavior: 'deny', message: 'That Action already has a blocked entry in Needs You.' };
+    if (action) {
+      for (const question of questions ?? []) question.header = `Action #${action.number}`;
+    }
     const requestId = newId('req');
     const label = toolLabel(ask.toolName, ask.input, agent.jobId);
 
