@@ -213,6 +213,11 @@ console.log('\n19 · All projects shows when it is on (Amendment 240)');
 check('both switches and the navigator\'s row say ✓ All projects when on', /\{allProjects \? '✓ All projects' : 'All projects'\}/.test(src('./route.tsx')) && /\{allProjects \? '✓ All projects' : 'All projects'\}/.test(src('../attention/route.tsx')) && /\{selected === null \? '✓ All projects' : 'All projects'\}/.test(src('../shell/Navigator.tsx')));
 check('and are filled sky with its edge, not a grey that read as off', [src('./actions.css'), src('../attention/attention.css'), src('../shell/shell.css')].every((c) => /background: color-mix\(in srgb, var\(--proj-sky\) 22%, transparent\);\s*border-color: var\(--proj-sky\);/.test(c)));
 
+console.log('\n20 · a Fleet card keeps its buttons, … and edit project included (Amendment 241)');
+const fcss = src('../fleet/fleet.css');
+check('the spend line gives way, the buttons do not, and they wrap rather than leave the card', /\.fl-card-foot \{\s*flex-wrap: wrap;/.test(fcss) && /\.fl-card-spend \{\s*flex: 1 1 12ch;\s*min-width: 0;\s*overflow: hidden;\s*text-overflow: ellipsis;/.test(fcss) && /\.fl-card-actions \{[^}]*flex: none;/.test(fcss));
+check('the card still has its … menu with ✎ edit project', /✎ edit project/.test(src('../fleet/card.tsx')) && /<CardMenu\s/.test(src('../fleet/card.tsx')));
+
 console.log(
   failures === 0
     ? '\nAmendment 224 web verify: PASS — a group reads New, Active, Hold or Done from its items; an item is edited only while New or Assigned; groups by name, items in your order, dragged; given only to the project\'s own agents; the navigator lists them first, its sections alphabetical; 3 opens the screen, between Project and Agent.'

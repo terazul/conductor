@@ -410,7 +410,26 @@
 }
 
 /* The project's spend today and in total (Amendment 146). */
+/*
+ * The spend line gives way, not the buttons (Amendment 241): it grew ("today … · month … · total …", tokens
+ * too) until it pushed files, notes, repeat and the card's … menu, with ✎ edit project, past the card's edge,
+ * where its overflow: hidden cut them off. It shrinks to an ellipsis (its title says it whole); the buttons
+ * keep their size, and on a card too narrow for both they wrap to a line of their own.
+ */
+.fl-card-foot {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.fl-card-foot > span:not(.fl-card-spend):not(.fl-card-actions) {
+  white-space: nowrap;
+}
+
 .fl-card-spend {
+  flex: 1 1 12ch;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   cursor: help;
 }
@@ -419,6 +438,7 @@
   margin-left: auto;
   display: flex;
   gap: 6px;
+  flex: none;
 }
 
 /* ── card `…` menu (Amendment 25) ──────────────────────────────────────────── */

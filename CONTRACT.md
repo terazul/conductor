@@ -200,6 +200,15 @@ path; and precedence is `deny` > `defer` > `ask` > `allow`.
 because Amendment 148 was published first from another session. Their commit messages keep the
 old numbers.*
 
+### Amendment 241 — **A Fleet card's buttons stay on the card**
+
+Action #11: *"On the Fleet cards, I seem to have lost the ability to edit the project. The functionality is either
+hidden or removed."* Hidden: the card's foot line grew (spend today, month and total, in dollars and tokens) until it
+pushed files, repeat, note and the `…` menu (✎ edit project, folders, move, remove) past the card's right edge, which
+`overflow: hidden` cut off. The foot wraps; the spend line takes what room is left and ends in an ellipsis (its title
+has it whole); the buttons keep their size; the diff stays on one line. Checked in a browser: every card's `…` is
+inside its card.
+
 ### Amendment 240 — **All projects shows when it is on**
 
 Action #10: *"When I select all projects, the button does not change but the functionality does. Should it be
