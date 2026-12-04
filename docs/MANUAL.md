@@ -998,7 +998,9 @@ the first that can't run stops the rest, and nothing after it runs.
   **the branch moved after its tests ran**.
 - **push** pushes the target after a merge, else the job's branch, to `origin`. It never
   force-pushes: a refused push stops, with git's own sentence, and a project with no remote
-  says so. It never pushes commits of yours either: when the target has commits that aren't
+  says so. With **push** enabled, Conductor tells agents when a turn starts to leave the
+  end-of-job push to it. A push explicitly requested during a turn still uses the agent's
+  usual permissions. Conductor never pushes commits of yours either: when the target has commits that aren't
   on `origin`, besides the ones the merge brought in, it stops with **main has 1 commit of
   yours that isn't on origin; push it yourself from Branches**.
 - **clean up** runs only once the branch is merged: `git worktree remove`, then `git branch

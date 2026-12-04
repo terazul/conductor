@@ -77,8 +77,11 @@ async function until(cond: () => boolean, timeoutMs = 10_000): Promise<boolean> 
 let launched = 0;
 /** What each run was told, as it reached the SDK. */
 const told: string[] = [];
+const systemPrompts: string[] = [];
 function fakeQuery({ prompt, options }: { prompt: string | AsyncIterable<SDKUserMessage>; options?: Options }): Query {
   launched++;
+  const system = options?.systemPrompt;
+  systemPrompts.push(system && typeof system !== 'string' && 'append' in system ? system.append ?? '' : '');
   const sessionId = options?.resume ?? `sess_fake_${launched}`;
   void (async () => {
     if (typeof prompt === 'string') told.push(prompt);
@@ -200,6 +203,8 @@ async function main(): Promise<void> {
   prepare('job_cm', {});
   writeFileSync(join(wt('job_cm'), 'new.txt'), 'uncommitted\n');
   await run('job_cm', steps({ commit: true }), { name: 'Tidy the readme', said: 'Added new.txt for the check.\nAnd more.' });
+  check('with push off, the agent gets no end-of-job push instruction',
+    !systemPrompts.at(-1)?.includes('When done → push is enabled for this job.'));
   const cmSubject = git(ROOT, 'log', '-1', '--format=%s', 'conductor/job_cm');
   check('what was left uncommitted is committed on the job branch', git(ROOT, 'show', 'conductor/job_cm:new.txt') === 'uncommitted' && git(wt('job_cm'), 'status', '--porcelain') === '');
   check('with "<job name> — <first line of the last reply>"', cmSubject === 'Tidy the readme — Added new.txt for the check.', cmSubject);
@@ -296,6 +301,9 @@ async function main(): Promise<void> {
   writeFileSync(join(wt('job_all'), 'all.txt'), 'all\n');
   await run('job_all', steps({ commit: true, test: true, merge: true, push: true, cleanup: true }), { name: 'Everything', said: 'All done.' });
   const allMerge = short('main');
+  check('with push enabled, the agent leaves the end-of-job push to Conductor',
+    systemPrompts.at(-1)?.includes('When done → push is enabled for this job.') === true &&
+    systemPrompts.at(-1)?.includes('unless the user separately asks for a push before the job finishes.') === true);
   const allNote = noteOf('agt_job_all') ?? '';
   check(
     'one note, each step in order',
@@ -378,7 +386,9 @@ async function main(): Promise<void> {
 
   // ───────────────────────────────────────────────────────────────────────────
   console.log('\n11 · what gets no steps');
-  await run('job_ip', steps({ commit: true, merge: true, cleanup: true }), { isolation: 'in_place' });
+  await run('job_ip', steps({ commit: true, merge: true, push: true, cleanup: true }), { isolation: 'in_place' });
+  check('an in-place agent gets no end-of-job push instruction even if an old setting says push',
+    !systemPrompts.at(-1)?.includes('When done → push is enabled for this job.'));
   check('a job in the project folder: no row, no note, no card', finishRows('job_ip') === 0 && noteOf('agt_job_ip') === undefined && !cardFor('job_ip', 'finished') && !cardFor('job_ip', 'merged'));
   prepare('job_off', { 'off.txt': 'off\n' });
   await run('job_off', DEFAULT_AUTONOMY);
