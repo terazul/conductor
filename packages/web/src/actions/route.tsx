@@ -159,9 +159,29 @@ function ItemForm({
       }
     }
   };
+  const dependencyFields = (
+    <>
+      <input
+        className="ac-input"
+        aria-label="Waits for Actions"
+        aria-invalid={!valid}
+        placeholder="Waits for, e.g. #5, #14, #15"
+        value={waits === 'group' ? '' : waits}
+        disabled={waits === 'group'}
+        onChange={(e) => setWaits(e.target.value)}
+      />
+      <label>
+        <input type="checkbox" checked={waits === 'group'} onChange={(e) => setWaits(e.target.checked ? 'group' : '')} />
+        {' '}After every other item in this group
+      </label>
+    </>
+  );
+  const dependencyHint = /^(when done)\b/i.test(draft.name.trim()) && !waits.trim() && (
+    <button type="button" className="ac-btn" onClick={() => setWaits('group')}>Use “when done” as a group dependency</button>
+  );
   return (
     <div className="ac-form">
-      <div className="ac-form-row">
+      <div className={onCancel ? 'ac-form-row' : 'ac-form-row ac-dependencies'}>
         <input
           className="ac-input"
           aria-label="name"
@@ -173,6 +193,7 @@ function ItemForm({
             if (e.key === 'Enter' && draft.name.trim()) void save();
           }}
         />
+        {!onCancel && dependencyFields}
         <select
           className="ac-pick"
           aria-label="priority"
@@ -195,24 +216,8 @@ function ItemForm({
           </button>
         )}
       </div>
-      <div className="ac-form-row ac-dependencies">
-        <input
-          className="ac-input"
-          aria-label="Waits for Actions"
-          aria-invalid={!valid}
-          placeholder="Waits for, e.g. #5, #14, #15"
-          value={waits === 'group' ? '' : waits}
-          disabled={waits === 'group'}
-          onChange={(e) => setWaits(e.target.value)}
-        />
-        <label>
-          <input type="checkbox" checked={waits === 'group'} onChange={(e) => setWaits(e.target.checked ? 'group' : '')} />
-          {' '}After every other item in this group
-        </label>
-        {/^(when done)\b/i.test(draft.name.trim()) && !waits.trim() && (
-          <button type="button" className="ac-btn" onClick={() => setWaits('group')}>Use “when done” as a group dependency</button>
-        )}
-      </div>
+      {onCancel && <div className="ac-form-row ac-dependencies">{dependencyFields}{dependencyHint}</div>}
+      {!onCancel && dependencyHint && <div className="ac-form-row">{dependencyHint}</div>}
       <textarea
         className="ac-input ac-desc"
         aria-label="description"
