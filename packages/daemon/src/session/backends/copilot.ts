@@ -613,6 +613,7 @@ export class CopilotBackend implements AgentBackend {
     if (u.inputTokens + u.outputTokens > 0) broadcastSpend(this.#db);
     this.#emit({
       kind: 'usage',
+      traffic: { provider: this.#provider, input: u.inputTokens, output: u.outputTokens },
       costUsd,
       inputTokens: this.#tokens.input,
       outputTokens: this.#tokens.output,

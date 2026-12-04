@@ -700,6 +700,7 @@ export class ClaudeBackend implements AgentBackend {
         setAgentUsage(this.#db, this.#scope.agentId, { costUsd, inputTokens, outputTokens });
         this.#emit({
           kind: 'usage',
+          traffic: { provider: 'claude', input: inputTokens, output: outputTokens },
           costUsd,
           inputTokens,
           outputTokens,

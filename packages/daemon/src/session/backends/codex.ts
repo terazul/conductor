@@ -419,7 +419,10 @@ export class CodexBackend implements AgentBackend {
     setAgentUsage(this.#db, this.agentId, { costUsd, inputTokens, outputTokens });
     const today = addSpendToday(this.#db, this.agentId, { tokens: input + output }, { provider: 'codex', model: this.#scope.model });
     broadcastSpend(this.#db);
-    this.#emit({ kind: 'usage', costUsd, inputTokens, outputTokens, today, model: this.#scope.model });
+    this.#emit({
+      kind: 'usage', costUsd, inputTokens, outputTokens, today, model: this.#scope.model,
+      traffic: { provider: 'codex', input, output },
+    });
   }
 
   send(text: string, synthetic = false): boolean {

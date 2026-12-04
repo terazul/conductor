@@ -104,6 +104,10 @@ make status
 
 In the app, press **`d`** for Diagnostics. It shows the raw feed from the daemon. If a
 screen ever looks wrong, this tells you whether the problem is the data or the display.
+**Traffic and activity** graphs the last hour across all projects in one-minute buckets.
+Choose a provider to see its reported input and output tokens, usage reports, and retries.
+The Conductor row shows messages, reply events, tool starts, and requests across the fleet.
+Use **Inspect minute** to read exact counts. The data refreshes every ten seconds.
 
 ### Stop and restart
 

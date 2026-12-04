@@ -173,6 +173,8 @@ export interface StatusPayload {
  */
 export interface UsagePayload {
   kind: 'usage';
+  /** Tokens in this usage report, independent of the running totals below. */
+  traffic?: { provider: string; input: number; output: number };
   costUsd: number;
   inputTokens: number;
   outputTokens: number;
