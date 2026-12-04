@@ -18,8 +18,8 @@
  * beyond reading `pending`; all three rungs are effects keyed on what actually
  * changes, and the clock only ticks while something is waiting.
  *
- * It also says when a job has finished (Amendment 87): the badge counts it until
- * you've seen it, and a desktop notification takes you to its project. Opening one
+ * It also sends a desktop notification for a finished job (Amendment 87),
+ * which takes you to its project. Opening one
  * of its agents marks it seen here, since this is the one place that is always
  * mounted; the Project screen marks its own project's jobs (fleet/project.tsx).
  */
@@ -31,6 +31,7 @@ import { markAgentSeen, markJobsSeen, seenOnAgent, startSeenOnce, useTabVisible,
 import { useAgents, useJobs, useNeedsAlerts, usePending, useProjects, useStatusBar } from '../lib/store.js';
 import { startAcksOnce } from '../lib/replies.js';
 import { openProject, recall, SCREEN as SHELL } from '../shell/nav.js';
+import { setScope } from '../shell/scope.js';
 import { jobLine } from '../shell/navtree.js';
 import { alertNotice } from './alerts.js';
 import { useLadderEffects, type LadderAlert, type LadderFinished, type LadderTarget } from './notify.js';
@@ -102,9 +103,16 @@ function Notifier() {
    * tree, because `main.tsx` drives the active screen off `hashchange`.
    */
   const activate = useCallback((target: LadderTarget) => {
-    if ('projectId' in target) openProject(target.projectId);
-    else navigate(SCREEN, target);
-  }, []);
+    if ('projectId' in target) {
+      openProject(target.projectId);
+      return;
+    }
+    const projectId = 'requestId' in target
+      ? pending.find((r) => r.requestId === target.requestId)?.projectId
+      : rawAlerts.find((a) => a.id === target.alertId)?.projectId;
+    if (projectId) setScope(projectId);
+    navigate(SCREEN, target);
+  }, [pending, rawAlerts]);
 
   // The single owner of the tab title, the favicon and the chime. Screen 4
   // deliberately does not run these — see notify.ts.

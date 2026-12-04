@@ -364,6 +364,8 @@ export interface PermissionSuggestion {
 
 /** A pending ask, as the attention queue sees it. */
 export interface PendingRequest {
+  turnId?: string;
+  actionNumber?: number;
   requestId: string;
   projectId: string;
   jobId: string;

@@ -10,6 +10,7 @@
  * If interrupted: lsof -ti :7817 | xargs kill -9
  */
 
+import { fakeClaudeOutcome } from './verify-turn-fixture.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -85,6 +86,7 @@ function fakeQuery({ prompt, options }: { prompt: string | AsyncIterable<SDKUser
   })();
   async function* messages(): AsyncGenerator<unknown> {
     yield { type: 'system', subtype: 'init', session_id: sessionId };
+    fakeClaudeOutcome(options);
     yield { type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0, usage: { input_tokens: 1, output_tokens: 1 }, session_id: sessionId };
   }
   return Object.assign(messages(), { interrupt: async () => undefined, setModel: async () => undefined }) as unknown as Query;

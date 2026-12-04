@@ -86,8 +86,8 @@ function UpdatesSection({ updates, card, startOpen = false }: { updates: Alert[]
   return (
     <section className="atn-updates">
       <div className="atn-updates-head">
-        <button type="button" className="atn-updates-tog" aria-expanded={open} onClick={() => setOpen(!open)} title="Status: merges, finishes and budget warnings. Nothing here needs you.">
-          <Chevron open={open} /> {updates.length} {updates.length === 1 ? 'update' : 'updates'} <em>status, nothing to do</em>
+        <button type="button" className="atn-updates-tog" aria-expanded={open} onClick={() => setOpen(!open)} title="Completions, automatic retries, and other project updates">
+          <Chevron open={open} /> Updates <em>{updates.length}</em>
         </button>
         <button
           type="button"
@@ -125,7 +125,7 @@ function Attention() {
   const alerts = useMemo(() => allAlerts.filter((a) => a.projectId === null || inScope(a.projectId, scope)), [allAlerts, scope]);
   const agents = useAgents();
   // What waits in projects not shown (Amendment 239), and whether the top bar's "N updates" brought us here.
-  const elsewhere = allPending.length - pending.length + (allAlerts.length - alerts.length);
+  const elsewhere = allPending.length - pending.length + allAlerts.filter((a) => !alertIsStatus(a) && !alerts.includes(a)).length;
   const showUpdates = useNavParams('attention')['updates'] === '1';
 
   const [focusedId, setFocusedId] = useState<string | null>(null);
@@ -348,6 +348,7 @@ function Attention() {
   const byProject = scope === null ? needsByProject(needs, ordered) : null;
   const alertCards = (
     <>
+      {needs.length > 0 && <h2 className="atn-projhead">Needs You</h2>}
       {byProject
         ? byProject.map((g) => (
             <section key={g.projectId ?? '*'} className="atn-proj">
@@ -356,7 +357,7 @@ function Attention() {
             </section>
           ))
         : needs.map(card)}
-      {updates.length > 0 && <UpdatesSection key={showUpdates ? 'open' : 'shut'} updates={updates} card={card} startOpen={showUpdates} />}
+      {updates.length > 0 && <UpdatesSection key={focusedAlertId ?? (showUpdates ? 'open' : 'shut')} updates={updates} card={card} startOpen={showUpdates || updates.some((a) => a.id === focusedAlertId)} />}
     </>
   );
   const allSwitch = (

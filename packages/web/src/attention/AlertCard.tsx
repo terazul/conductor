@@ -29,6 +29,7 @@ import { HandOffPanel } from './HandOff.jsx';
 import {
   alertActions,
   alertProject,
+  completeStep,
   continueAgent,
   finishedConfirm,
   mergeAndClean,
@@ -45,6 +46,9 @@ import {
 } from './alerts.js';
 
 const KIND: Record<AlertKind, { label: string; tone: string }> = {
+  turn_manual: { label: 'Waiting for a user action', tone: 'var(--need)' },
+  turn_complete: { label: 'Complete', tone: 'var(--done)' },
+  turn_unresolved: { label: 'Outcome unresolved', tone: 'var(--idle)' },
   failed: { label: 'Agent failed', tone: 'var(--fail)' },
   budget: { label: 'Paused by its budget', tone: 'var(--need)' },
   connection: { label: 'Model API', tone: 'var(--need)' },
@@ -163,6 +167,9 @@ export function AlertCard({ alert, agents, projects, focused, onAgentScreen = fa
       case 'branches':
         openBranches(a.projectId);
         return;
+      case 'complete_step':
+        void cmd.run('Confirming the step', () => completeStep(a.alertId), SENT);
+        return;
       case 'dismiss':
         void cmd.run('Dismissing', () => dismissAlert(alert.id));
         return;
@@ -257,6 +264,8 @@ export function AlertCard({ alert, agents, projects, focused, onAgentScreen = fa
         {alert.kind === 'budget_over' && alert.spent !== undefined && alert.budget !== undefined && (
           <Kv k="today" v={`${said(alert.spent, alert.unit)} of ${said(alert.budget, alert.unit)}`} tone="var(--need)" />
         )}
+        {alert.turnId !== undefined && alert.actionNumber !== undefined && <Kv k="Action" v={`#${alert.actionNumber}`} />}
+        {alert.turnId !== undefined && alert.kind !== 'action_blocked' && alert.detail !== undefined && <div className="atn-note">{alert.detail}</div>}
         {alert.kind === 'failed' && <Kv k="reason" v={alert.cause} />}
         {alert.kind === 'blocked_dep' && blocker && <Kv k="waiting on" v={`${blocker.role} · ${alert.cause}`} />}
         {alert.kind === 'handoff_held' && first && waitingRoles(first.id, agents).length > 0 && (
@@ -287,7 +296,7 @@ export function AlertCard({ alert, agents, projects, focused, onAgentScreen = fa
         {alert.kind === 'folder_gone' && alert.detail !== undefined && <Kv k="folder" v={alert.detail} tone="var(--need)" />}
         {alert.kind === 'action_stalled' && alert.detail !== undefined && <Kv k="it said" v={alert.detail} tone="var(--need)" />}
         {alert.kind === 'action_blocked' && alert.detail !== undefined && <Kv k="it needs" v={alert.detail} tone="var(--need)" />}
-        {alert.detail !== undefined && alert.kind !== 'finished' && alert.kind !== 'merged' && alert.kind !== 'folder_gone' && alert.kind !== 'action_stalled' && alert.kind !== 'action_blocked' && <Kv k="sdk said" v={alert.detail} />}
+        {alert.turnId === undefined && alert.detail !== undefined && alert.kind !== 'finished' && alert.kind !== 'merged' && alert.kind !== 'folder_gone' && alert.kind !== 'action_stalled' && alert.kind !== 'action_blocked' && <Kv k="sdk said" v={alert.detail} />}
         {alert.endpoint !== undefined && <Kv k="endpoint" v={alert.endpoint} />}
         {alert.port !== undefined && <Kv k="port" v={String(alert.port)} />}
         {alert.kind === 'note_due' && alert.noteText !== undefined && (
@@ -447,6 +456,7 @@ function spentOf(agent: Agent): string {
 /** Something that makes the problem go away, as opposed to looking at it. */
 function isFix(a: AlertAction): boolean {
   return (
+    a.id === 'complete_step' ||
     a.id === 'continue' ||
     a.id === 'raise' ||
     a.id === 'note_done' ||
@@ -506,7 +516,8 @@ function labelOf(a: AlertAction): string {
     case 'action_hold':
       return `hold #${a.number} and go on`;
     case 'action_unhold':
-      return `done: take #${a.number} off hold`;
+    case 'complete_step':
+      return "I've done this";
   }
 }
 

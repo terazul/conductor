@@ -14,6 +14,7 @@
  *   lsof -ti :7812 | xargs kill -9
  */
 
+import { fakeClaudeOutcome } from './verify-turn-fixture.js';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -118,6 +119,7 @@ function fakeQuery({ prompt, options }: { prompt: string | AsyncIterable<SDKUser
   async function* messages(): AsyncGenerator<unknown> {
     yield { type: 'system', subtype: 'init', session_id: sessionId };
     if (!run.finished) await new Promise<void>((r) => (wake = r));
+    if (!run.failed) fakeClaudeOutcome(options);
     yield {
       type: 'result',
       subtype: run.failed ? 'error_during_execution' : 'success',

@@ -25,6 +25,7 @@
  * agent; sending to a finished agent resumes its session instead.
  */
 
+import { TURN_OUTCOME_INSTRUCTIONS } from '../turn-outcome.js';
 import { declinedHere, foregroundInput, withTurnEndLine } from '../background.js';
 import type { AgentBackend, RunOpts, RunOutcome, RunnerScope } from '../backend.js';
 export type { RunOpts, RunOutcome, RunnerScope } from '../backend.js';
@@ -133,6 +134,7 @@ export const HELPER_TOOLS = ['mcp__conductor__start_helper', 'mcp__conductor__li
 export const HAND_OFF_TOOLS = ['mcp__conductor__hand_off'];
 /** Amendments 224, 225: every agent's Actions tools. */
 export const ACTION_TOOLS = [
+  'mcp__conductor__turn_outcome',
   'mcp__conductor__actions_list',
   'mcp__conductor__action_add',
   'mcp__conductor__action_update',
@@ -255,7 +257,7 @@ export class ClaudeBackend implements AgentBackend {
       // A persona's own (Amendment 68), appended to Claude Code's prompt rather than
       // replacing it, so the agent keeps its tools' instructions. Every agent is also told
       // that its turn ending ends its process (Amendment 133).
-      systemPrompt: { type: 'preset' as const, preset: 'claude_code' as const, append: withTurnEndLine(systemPrompt) },
+      systemPrompt: { type: 'preset' as const, preset: 'claude_code' as const, append: [withTurnEndLine(systemPrompt), actions && TURN_OUTCOME_INSTRUCTIONS].filter(Boolean).join('\n\n') },
       ...(skills && skills.length > 0 ? { skills } : {}),
 
       // We are a browser, so Claude's option previews can render natively rather
@@ -548,6 +550,8 @@ export class ClaudeBackend implements AgentBackend {
 
     try {
       for await (const message of q) {
+        if ((message.type === 'assistant' && message.error === undefined) ||
+            (message.type === 'result' && !message.is_error)) opts.onPromptAccepted?.();
         this.#onMessage(message, outcome);
         if (message.type === 'result') break;
       }

@@ -151,7 +151,7 @@ check('and draws Blocked, in amber, for both', /i\.blocked \? 'Blocked' : ITEM_S
 check('the Actions screen shows Blocked and the reason', /'Blocked'|>\s*Blocked\s*</.test(src('./route.tsx')) && /<b>blocked:<\/b> \{blocked\}/.test(src('./route.tsx')));
 const blockedCard = { ...stall, id: 'action_blocked:i5:t', kind: 'action_blocked' as const, cause: 'blocked', detail: 'Needs an MX record.' };
 check('Needs You: who is blocked on which, and it needs you', JSON.stringify(alertTitle(blockedCard, [devAgent])) === JSON.stringify({ head: 'developer', subject: 'is blocked on #5 Paste a reservation and needs you' }));
-check('its button takes it off hold, which tells the agent', alertActions(blockedCard, [devAgent]).map((a) => a.id).join() === 'action_unhold,open,dismiss' && /case 'action_unhold':[\s\S]{0,200}patchItem\(a\.projectId, a\.itemId, \{ held: false \}\)/.test(src('../attention/AlertCard.tsx')));
+check('its button takes it off hold, which tells the agent', alertActions(blockedCard, [devAgent]).map((a) => a.id).join() === 'action_unhold,open' && /case 'action_unhold':[\s\S]{0,200}patchItem\(a\.projectId, a\.itemId, \{ held: false \}\)/.test(src('../attention/AlertCard.tsx')));
 
 console.log('\n11 · deleting several at once (Action #5)');
 const scr = src('./route.tsx');
@@ -167,11 +167,15 @@ check('an emptied name is refused there, not sent', /if \(!name\) throw new Erro
 check('the Actions screen has a visible ✎ rename beside the group\'s name', /✎ rename/.test(src('./route.tsx')) && /onClick=\{\(\) => setRenaming\(group\.name\)\}/.test(src('./route.tsx')));
 
 console.log('\n13 · not every alert is equal: status apart from what needs you (Action #7)');
-check('merges, finishes offered and budget warnings are status', ['merged', 'finished', 'budget_over', 'daily_budget', 'monthly_budget'].every((k) => alertIsStatus({ kind: k as never })));
-check('failures, blocks, hand-offs, connections and the rest need you', ['failed', 'action_blocked', 'action_stalled', 'handoff_held', 'connection', 'blocked_dep', 'folder_gone', 'note_due', 'server_down', 'reconnecting', 'budget'].every((k) => !alertIsStatus({ kind: k as never })));
+check('completions, retries, backlog and budget warnings are updates', ['merged', 'finished', 'turn_complete', 'turn_unresolved', 'action_ready', 'action_stalled', 'reconnecting', 'budget_over', 'daily_budget', 'monthly_budget'].every((k) => alertIsStatus({ kind: k as never })));
+check('failures, blocks, hand-offs, connections and the rest need you', ['failed', 'action_blocked', 'turn_manual', 'handoff_held', 'connection', 'blocked_dep', 'folder_gone', 'note_due', 'server_down', 'budget'].every((k) => !alertIsStatus({ kind: k as never })));
+check('an automatic provider retry is an update, but failed retries and sign-in need input',
+  alertIsStatus({ kind: 'connection', cause: 'unreachable' }) &&
+  !alertIsStatus({ kind: 'connection', cause: 'auth' }) &&
+  !alertIsStatus({ kind: 'connection', cause: 'unreachable', gaveUp: true }));
 check('the counts, the tree, the Agent tabs and the desktop notices read only what needs you', [src('../shell/Navigator.tsx'), src('../agent/agent.tsx'), src('../attention/NeedsPanel.tsx'), src('../attention/always.tsx')].every((f) => /useNeedsAlerts\(\)/.test(f) && !/useAlerts\(\)/.test(f)));
 check('the top bar lights only for what needs you, and says "N updates" quietly', /const alerts = useNeedsAlerts\(\);\s*const updates = useStatusAlerts\(\);/.test(src('../shell/shell.tsx')) && /update\{updates\.length === 1 \? '' : 's'\}/.test(src('../shell/shell.tsx')));
-check('Needs You lists updates after, folded, with dismiss all', /<UpdatesSection key=\{showUpdates \? 'open' : 'shut'\} updates=\{updates\} card=\{card\} startOpen=\{showUpdates\} \/>/.test(src('../attention/route.tsx')) && /dismiss all/.test(src('../attention/route.tsx')) && /Promise\.allSettled\(updates\.map\(\(a\) => dismissAlert\(a\.id\)\)\)/.test(src('../attention/route.tsx')));
+check('Needs You lists updates after, folded, with dismiss all', /<UpdatesSection [^>]*updates=\{updates\} card=\{card\} startOpen=\{showUpdates \|\| updates\.some\(\(a\) => a\.id === focusedAlertId\)\} \/>/.test(src('../attention/route.tsx')) && /dismiss all/.test(src('../attention/route.tsx')) && /Promise\.allSettled\(updates\.map\(\(a\) => dismissAlert\(a\.id\)\)\)/.test(src('../attention/route.tsx')));
 
 console.log('\n14 · the description box grows its box');
 const css = src('./actions.css');

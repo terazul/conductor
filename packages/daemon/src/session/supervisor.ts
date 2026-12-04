@@ -36,6 +36,8 @@ import type {
   Autonomy,
   CreateJobRequest,
   CreateJobResponse,
+  Decision,
+  Question,
   Job,
   Project,
   Rewired,
@@ -64,7 +66,9 @@ import {
   waitersOf,
 } from '@conductor/shared';
 import { arbiter, type AgentControl } from '../arbiter/index.js';
-import type { Db } from '../db/index.js';
+import { row, tx, type Db } from '../db/index.js';
+import { extractQuestions } from './translate.js';
+import { clearTurnOutcome, saveTurnOutcome, turnOutcome, TURN_OUTCOME_INSTRUCTIONS } from './turn-outcome.js';
 import { onDayTurn } from '../daily.js';
 import { eventLog } from '../eventlog.js';
 import { hub, registerSnapshotContributor } from '../hub.js';
@@ -130,6 +134,8 @@ import {
   listJobs,
   listProjects,
   newId,
+  resolveRequest,
+  type RequestRecord,
   setAgentAutonomy,
   setAgentModel,
   setAgentName,
@@ -140,6 +146,7 @@ import {
   updateProject,
   helpersOf,
   getHelperModel,
+  getHelperRole,
   getHelperRoles,
   startedInLane,
   markReported,
@@ -468,7 +475,13 @@ export class Supervisor implements AgentControl {
   /** Agents whose run() is in flight, whether working or held. */
   #active = new Set<string>();
   /** The numbered Action delivered or opened during the current turn, even before action_next. */
-  #turnActions = new Map<string, { number: number; asked: boolean; followUp: boolean }>();
+  #turnActions = new Map<string, number>();
+  #turns = new Map<string, {
+    id: string;
+    recovering: boolean;
+    deliveryPending?: boolean;
+    outcome?: { status: 'complete' | 'answer' | 'manual'; detail: string; questions: Question[] };
+  }>();
   /**
    * Agents answered while their previous run was still unwinding. A decision can
    * land in the window between interrupt() and the iterator finishing, and
@@ -530,6 +543,18 @@ export class Supervisor implements AgentControl {
    */
   reconcile(): number {
     let fixed = 0;
+    // An interrupted recovery has already had its one chance.
+    this.#db.exec(`
+      UPDATE agents SET status = 'blocked', block_mode = 'parked' WHERE status = 'working'
+        AND id IN (
+          SELECT agent_id FROM turn_outcomes WHERE state = 'recovering'
+            AND NOT EXISTS (SELECT 1 FROM scheduled_messages m WHERE m.id = recovery_message_id AND m.error IS NULL)
+        );
+      UPDATE turn_outcomes SET state = 'unresolved'
+        WHERE state = 'recovering' AND NOT EXISTS (
+          SELECT 1 FROM scheduled_messages m WHERE m.id = recovery_message_id AND m.error IS NULL
+        );
+    `);
     for (const agent of listAgents(this.#db)) {
       if (agent.status !== 'working' || this.#runners.has(agent.id)) continue;
       setAgentStatus(this.#db, agent.id, 'queued');
@@ -1020,7 +1045,7 @@ export class Supervisor implements AgentControl {
        * waits for the hold to end like anything else that starts by itself.
        */
       const message = nextForSlot(this.#db, agent.id);
-      if (message && !(this.#hold && message.text === HANDOFF_ASK)) {
+      if (message && !(this.#hold && (message.text === HANDOFF_ASK || this.#recoveryForMessage(message.id)))) {
         if (this.#slotsUsed() >= slotLimit()) return;
         if (this.#active.has(agent.id) || this.#halting.has(agent.jobId)) continue;
         this.#sendForSlot(agent, message);
@@ -1218,6 +1243,7 @@ export class Supervisor implements AgentControl {
     this.#active.add(agentId);
     this.#pushSlots();
 
+    this.#turns.set(agentId, { id: newId('turn'), recovering: false });
     let outcome;
     const began = Date.now();
     // From the slot being taken, not from the run: whatever throws before the run begins
@@ -1355,8 +1381,9 @@ export class Supervisor implements AgentControl {
 
     const tool = staged.toolName;
     // A question you answered while it was put aside: say the answers (Amendment 131).
+    const request = getRequest(this.#db, staged.requestId);
+    if (request?.actionNumber !== undefined) this.#turnActions.set(agentId, request.actionNumber);
     if (staged.decision.type === 'answer') {
-      const request = getRequest(this.#db, staged.requestId);
       return answeredNudge(request?.questions ?? [], staged.decision.answers, staged.decision.response);
     }
     if (staged.decision.type === 'deny') {
@@ -1384,7 +1411,9 @@ export class Supervisor implements AgentControl {
     },
   ): void {
     const action = this.#turnActions.get(agentId);
+    const turn = this.#turns.get(agentId);
     this.#turnActions.delete(agentId);
+    this.#turns.delete(agentId);
     const agent = getAgent(this.#db, agentId);
     if (!agent) return;
     /*
@@ -1416,8 +1445,13 @@ export class Supervisor implements AgentControl {
       return;
     }
 
+    const successful = !outcome.isError && (outcome.terminalReason === 'completed' || outcome.terminalReason === null);
+    if (successful && turn?.outcome?.status === 'answer' && !arbiter().openFor(agentId).length) {
+      arbiter().parkTurnQuestion(agent, turn.id, action, turn.outcome.questions);
+    }
     const open = arbiter().openFor(agentId);
     if (open.length > 0) {
+      if (turn?.recovering) clearTurnOutcome(this.#db, turn.id);
       // Still owed a human answer: parked, not finished. The request row is the
       // durable record, so this survives a daemon restart.
       setAgentStatus(this.#db, agentId, 'blocked', 'parked');
@@ -1439,10 +1473,35 @@ export class Supervisor implements AgentControl {
      * the agent waits for its next try, queued, with its slot freed and its job still live.
      * Anything else ends the bout: failed, done or waiting on helpers all start the count again.
      */
+    if (!successful && turn?.deliveryPending) {
+      this.#parkTurn(agent);
+      return;
+    }
+    if (turn?.recovering && !successful) {
+      saveTurnOutcome(this.#db, turn.id, agentId, action, 'unresolved',
+        outcome.errorDetail || 'The outcome check ended before the agent reported a result.');
+      this.#parkTurn(agent);
+      return;
+    }
     if (outcome.isError && outcome.terminalReason !== 'aborted_tools' && this.#waitToRetry(agent, outcome)) return;
     this.#forgetRetries(agentId);
 
-    if (outcome.isError && outcome.terminalReason !== 'aborted_tools') {
+    if (turn && successful && turn.outcome?.status === 'manual') {
+      const detail = turn.outcome.detail;
+      const existing = row<{ id: string }>(this.#db.prepare(
+        "SELECT id FROM turn_outcomes WHERE agent_id = ? AND state = 'manual' AND action_number IS ? AND detail = ?",
+      ).get(agentId, action ?? null, detail));
+      const blockedAction = action !== undefined && this.#ownedAction(agent, action)?.blockedReason;
+      if (!blockedAction) {
+        if (existing && turn.recovering) clearTurnOutcome(this.#db, turn.id);
+        saveTurnOutcome(this.#db, existing?.id ?? turn.id, agentId, action, 'manual', detail);
+        this.#parkTurn(agent);
+        return;
+      }
+    }
+
+    const interruptedStep = !successful && agent.parentId && getHelperRole(this.#db, agentId) !== null;
+    if ((outcome.isError && outcome.terminalReason !== 'aborted_tools') || interruptedStep) {
       setAgentStatus(this.#db, agentId, 'failed');
       eventLog().emit(
         { projectId: agent.projectId, jobId: agent.jobId, agentId },
@@ -1463,8 +1522,19 @@ export class Supervisor implements AgentControl {
        * queued and it goes to Needs You as "stopped without handing off". The hold is
        * written before the status event so the alert it raises is there when the event is.
        */
-      if (!outcome.isError && (outcome.terminalReason === 'completed' || outcome.terminalReason === null) &&
-          action && !action.asked && !action.followUp && this.#followUpAction(agent, action.number)) return;
+      if (turn && successful) {
+        if (turn.outcome?.status === 'complete' || (action !== undefined &&
+            (this.#ownedAction(agent, action)?.status === 'closed' || this.#ownedAction(agent, action)?.blockedReason))) {
+          saveTurnOutcome(this.#db, turn.id, agentId, action, 'complete', turn.outcome?.detail ?? '');
+        } else {
+          const detail = 'The agent ended without reporting whether it finished or needs a response.';
+          if (!turn.recovering && this.#recoverTurn(agent, turn.id, action, detail)) return;
+          saveTurnOutcome(this.#db, turn.id, agentId, action, 'unresolved', detail);
+          this.#parkTurn(agent);
+          if (nextForSlot(this.#db, agentId)) this.#waitForSlot(agent);
+          return;
+        }
+      }
       const held = this.#holdsHandoff(agent);
       // A restart is the likeliest reason it forgot: ask once, itself, before asking you (Amendment 119).
       if (held && afterRestart && this.#askToHandOff(agent)) return;
@@ -1834,55 +1904,143 @@ export class Supervisor implements AgentControl {
   }
 
   #noteActionPrompt(agentId: string, prompt: string, synthetic: boolean): void {
-    if (!synthetic) return;
-    const match = /^(Action|Review Action|Start Action) #(\d+)\n\n/.exec(prompt);
-    if (!match || this.#turnActions.has(agentId)) return;
-    this.#turnActions.set(agentId, { number: Number(match[2]), asked: false, followUp: match[1] === 'Review Action' });
+    const match = /^(?:Action|Review Action|Start Action) #(\d+)\n\n/.exec(prompt);
+    if (synthetic && match) this.#turnActions.set(agentId, Number(match[1]));
   }
 
   #ownedAction(agent: Agent, number: number): ActionItem | undefined {
-    return projectActions(this.#db, agent.projectId).filter((g) => !g.held).flatMap((g) => g.items)
+    return projectActions(this.#db, agent.projectId).flatMap((g) => g.items)
       .find((item) => item.number === number && item.agentId === agent.id);
   }
 
-  // Give that turn a single chance to record its outcome. The agent decides whether its
-  // reply contains a real blocker. No request is created from transcript text.
-  #followUpAction(agent: Agent, number: number): boolean {
-    if (!agent.sdkSessionId || this.#hold || this.#halting.has(agent.jobId) || this.#resumeWanted.has(agent.id) ||
-        this.#slotsUsed() >= slotLimit() || nextForSlot(this.#db, agent.id) || nextWhenDone(this.#db, agent.id)) return false;
-    const action = this.#ownedAction(agent, number);
-    if (action?.status !== 'assigned' && action?.status !== 'active') return false;
+  turnOrigin(agentId: string): { turnId?: string; actionNumber?: number } {
+    return { turnId: this.#turns.get(agentId)?.id, actionNumber: this.#turnActions.get(agentId) };
+  }
+
+  reportTurnOutcome(agentId: string, args: Record<string, unknown>): string {
+    const agent = getAgent(this.#db, agentId);
+    const turn = this.#turns.get(agentId);
+    if (!agent || !turn) throw new Error('There is no running turn.');
+    const action = args['action_number'];
+    if (action !== undefined) {
+      if (typeof action !== 'number' || !this.#ownedAction(agent, action)) throw new Error('Use the number of an Action assigned to you.');
+      this.#turnActions.set(agentId, action);
+    }
+    const detail = typeof args['detail'] === 'string' ? args['detail'].trim().slice(0, 8000) : '';
+    const status = args['status'];
+    if (status === 'waiting_for_approval') {
+      if (!arbiter().openFor(agentId).some((r) => r.kind === 'permission')) {
+        throw new Error('Request approval for the actual operation through its tool.');
+      }
+      return 'The existing approval request is in Needs You.';
+    }
+    if (status === 'waiting_for_answer') {
+      const parsed = extractQuestions(args);
+      const questions = parsed.length ? parsed : detail ? [{ question: detail, header: 'Decision', options: [], multiSelect: false }] : [];
+      if (!questions.length) throw new Error('State the exact question.');
+      const number = this.#turnActions.get(agentId);
+      if (number !== undefined) {
+        if (this.#ownedAction(agent, number)?.blockedReason) throw new Error('This Action already has a blocked entry in Needs You.');
+        for (const q of questions) q.header = `Action #${number}`;
+      }
+      turn.outcome = { status: 'answer', detail, questions };
+    } else if (status === 'waiting_for_user_action' && detail) {
+      turn.outcome = { status: 'manual', detail, questions: [] };
+    } else if (status === 'complete') {
+      turn.outcome = { status: 'complete', detail, questions: [] };
+    } else {
+      throw new Error('Choose an outcome and state the exact manual step if one is required.');
+    }
+    return 'Outcome recorded. End the turn when ready.';
+  }
+
+  #parkTurn(agent: Agent): void {
+    setAgentStatus(this.#db, agent.id, 'blocked', 'parked');
+    eventLog().emit({ projectId: agent.projectId, jobId: agent.jobId, agentId: agent.id },
+      { kind: 'status', status: 'blocked', blockMode: 'parked' });
+    this.#pushEntities({ agents: [getAgent(this.#db, agent.id)!] });
+  }
+
+  #recoveryForMessage(messageId: string): string | undefined {
+    return row<{ id: string }>(this.#db.prepare(
+      "SELECT id FROM turn_outcomes WHERE state = 'recovering' AND recovery_message_id = ?",
+    ).get(messageId))?.id;
+  }
+
+  #recoverTurn(agent: Agent, turnId: string, number: number | undefined, detail: string): boolean {
     const job = getJob(this.#db, agent.jobId);
-    if (!job || !existsSync(job.worktreePath)) return false;
-    const prompt = `Review Action #${number}\n\n` +
-      `Your last turn ended with #${number} ${action.name} still open. Review only that Action. ` +
-      'If you still need a decision to finish, put the exact question and its choices in Needs You now. ' +
-      'If you finished the Action, record it with action_close. If you neither finished it nor need the user, leave it open and end this turn. ' +
-      'Do not invent a decision or pick up another Action in this follow-up.\n\n' + ACTION_DECISION_INSTRUCTIONS;
-    void this.#launchWithPrompt(agent.id, agent.sdkSessionId, prompt, true)
-      .catch((err) => console.error(`[supervisor] ${agent.id} action follow-up threw`, err));
+    if (!agent.sdkSessionId || !job || !existsSync(job.worktreePath) || this.#halting.has(agent.jobId) ||
+        this.#resumeWanted.has(agent.id) || nextForSlot(this.#db, agent.id)) return false;
+    const prompt = (number === undefined ? '' : `Review Action #${number}\n\n`) +
+      'Report the outcome of your previous turn now. Do not start more work or invent a blocker. ' +
+      TURN_OUTCOME_INSTRUCTIONS;
+    tx(this.#db, () => {
+      const message = insertScheduled(this.#db, agent.id, null, prompt, 'slot', true);
+      saveTurnOutcome(this.#db, turnId, agent.id, number, 'recovering', detail);
+      this.#db.prepare('UPDATE turn_outcomes SET recovery_message_id = ? WHERE id = ?').run(message.id, turnId);
+    });
+    this.#waitForSlot(agent);
+    broadcastScheduled(this.#db);
     return true;
+  }
+
+  async #deliverTurnResponse(agentId: string, text: string, resolveResponse: () => void): Promise<void> {
+    const agent = getAgent(this.#db, agentId);
+    const job = agent && getJob(this.#db, agent.jobId);
+    if (!agent?.sdkSessionId || agent.status === 'stopped' || !job || !existsSync(job.worktreePath) ||
+        this.#halting.has(agent.jobId)) throw new Error('The originating session or its working folder is unavailable.');
+    if (this.#active.has(agentId) || this.#slotsUsed() >= slotLimit()) {
+      throw new Error('The originating agent or all slots are busy. Try again when a slot is free.');
+    }
+    await new Promise<void>((resolve, reject) => {
+      let accepted = false;
+      const onPromptAccepted = () => {
+        if (accepted) return;
+        resolveResponse();
+        accepted = true;
+        resolve();
+      };
+      void this.#launchWithPrompt(agentId, agent.sdkSessionId, text, true, { onPromptAccepted }).then(() => {
+        if (!accepted) reject(new Error('The agent did not receive your response. Try again.'));
+      }, reject);
+    });
+  }
+
+  async deliverTurnAnswer(request: RequestRecord, decision: Extract<Decision, { type: 'answer' }>, by: 'human' | 'rule' | 'system'): Promise<void> {
+    const questions = request.questions ?? [];
+    if (!decision.response?.trim() && !questions.some((q) => decision.answers[q.question]?.length)) {
+      throw new Error('Enter an answer before sending.');
+    }
+    const prefix = request.actionNumber === undefined ? '' : `Action #${request.actionNumber}\n\n`;
+    await this.#deliverTurnResponse(request.agentId, prefix + answeredNudge(questions, decision.answers, decision.response),
+      () => resolveRequest(this.#db, request.id, { type: 'answer', by }));
+  }
+
+  async completeManualStep(id: string): Promise<void> {
+    const outcome = turnOutcome(this.#db, id);
+    if (outcome?.state !== 'manual') throw new Error('This manual step is no longer pending.');
+    const prefix = outcome.action_number === null ? '' : `Action #${outcome.action_number}\n\n`;
+    await this.#deliverTurnResponse(outcome.agent_id, prefix + `The user confirmed they completed this step: ${outcome.detail}\nContinue from where you stopped.`, () => {
+      clearTurnOutcome(this.#db, id);
+      alertsChanged();
+    });
   }
 
   /** Associate the structured request with the Action the agent is handling. */
   actionQuestion(agentId: string): { number: number; blocked: boolean } | undefined {
-    const action = this.#turnActions.get(agentId);
+    const number = this.#turnActions.get(agentId);
     const agent = getAgent(this.#db, agentId);
-    if (!action || !agent) return;
-    const item = this.#ownedAction(agent, action.number);
+    if (number === undefined || !agent) return;
+    const item = this.#ownedAction(agent, number);
     if (item?.status !== 'assigned' && item?.status !== 'active' && !item?.blockedReason) return;
-    action.asked = true;
-    return { number: action.number, blocked: !!item.blockedReason };
+    return { number, blocked: !!item.blockedReason };
   }
 
   /** `action_next` (routes/helpers.ts): the agent's next Action, made active, and every tab told. */
   actionNext(agentId: string): NextAction {
     const next = nextAction(this.#db, agentId);
     if (next.kind === 'item') {
-      const current = this.#turnActions.get(agentId);
-      if (this.#active.has(agentId) && next.item.number !== current?.number) {
-        this.#turnActions.set(agentId, { number: next.item.number, asked: false, followUp: current?.followUp ?? false });
-      }
+      if (this.#active.has(agentId)) this.#turnActions.set(agentId, next.item.number);
       if (!next.again) this.#pushActions(agentId);
     }
     return next;
@@ -1891,6 +2049,7 @@ export class Supervisor implements AgentControl {
   /** `action_close` (routes/helpers.ts): one of its Actions closed, with what it did. */
   actionClose(agentId: string, ref: unknown, summary: unknown): ReturnType<typeof closeAction> {
     const closed = closeAction(this.#db, agentId, ref, summary);
+    if (this.#turns.has(agentId)) this.#turnActions.set(agentId, closed.item.number);
     this.#pushActions(agentId);
     return closed;
   }
@@ -1930,6 +2089,9 @@ export class Supervisor implements AgentControl {
       throw new ActionError('That decision is already in Needs You. Wait for the answer.', 409);
     }
     const blocked = blockAction(this.#db, agentId, ref, reason);
+    const turnId = this.#turns.get(agentId)?.id;
+    if (turnId) this.#turnActions.set(agentId, blocked.item.number);
+    this.#db.prepare('UPDATE action_items SET blocked_turn_id = ? WHERE id = ?').run(turnId ?? null, blocked.item.id);
     this.#pushActions(agentId);
     return blocked;
   }
@@ -2178,7 +2340,7 @@ export class Supervisor implements AgentControl {
       model = m.model;
       autonomy = chosen.autonomy;
       // A reading role stays read-only whatever the request that launched the stack held (Amendment 41, 89).
-      const rope = readOnlyRefusal(chosen.id, autonomy);
+      const rope = readOnlyRefusal(chosen.id, autonomy, orch.provider);
       if (rope) throw new Error(`${rope}, so it was not started.`);
     }
 
@@ -2542,6 +2704,8 @@ export class Supervisor implements AgentControl {
 
     const runner = this.#runners.get(agentId);
     if (runner?.send(text, synthetic)) {
+      const turn = this.#turns.get(agentId);
+      if (turn) delete turn.outcome;
       this.#noteActionPrompt(agentId, text, synthetic);
       return 'sent';
     }
@@ -2637,7 +2801,9 @@ export class Supervisor implements AgentControl {
     // Its job's when-done steps first, then its folder back when its own clean-up took it (Amendment 219); pump() gives it a slot again then.
     if (job && this.#afterFinish(job, agent.id, `slot:${agent.id}`, () => this.pump())) return;
     if (job && this.#restoreFirst(job, () => this.pump())) return;
+    const recoveryId = this.#recoveryForMessage(m.id);
     if (!job || !existsSync(job.worktreePath)) {
+      if (recoveryId) this.#db.prepare("UPDATE turn_outcomes SET state = 'unresolved' WHERE id = ?").run(recoveryId);
       failScheduled(
         this.#db,
         m.id,
@@ -2664,7 +2830,7 @@ export class Supervisor implements AgentControl {
     broadcastScheduled(this.#db);
     // The message is its resume: not the restart nudge a restart left it owed.
     this.#restarted.delete(agent.id);
-    void this.#launchWithPrompt(agent.id, agent.sdkSessionId, m.text, m.synthetic).catch((err) => console.error(`[supervisor] ${agent.id} resume threw`, err));
+    void this.#launchWithPrompt(agent.id, agent.sdkSessionId, m.text, m.synthetic, { recoveryId }).catch((err) => console.error(`[supervisor] ${agent.id} resume threw`, err));
   }
 
   /**
@@ -2675,7 +2841,19 @@ export class Supervisor implements AgentControl {
    */
   slotMessageCancelled(agentId: string): void {
     const agent = getAgent(this.#db, agentId);
-    if (!agent || agent.status !== 'queued' || this.#active.has(agentId) || nextForSlot(this.#db, agentId)) return;
+    if (!agent || agent.status !== 'queued' || this.#active.has(agentId)) return;
+    const cancelledRecovery = this.#db.prepare(`
+      UPDATE turn_outcomes SET state = 'unresolved' WHERE agent_id = ? AND state = 'recovering'
+        AND NOT EXISTS (SELECT 1 FROM scheduled_messages m WHERE m.id = recovery_message_id)
+    `).run(agentId).changes;
+    if (nextForSlot(this.#db, agentId)) {
+      if (cancelledRecovery) alertsChanged();
+      return;
+    }
+    if (cancelledRecovery) {
+      this.#parkTurn(agent);
+      return;
+    }
     const statuses = eventLog()
       .forAgent(agentId)
       .flatMap((e) => (e.payload.kind === 'status' ? [e.payload] : []));
@@ -2831,12 +3009,14 @@ export class Supervisor implements AgentControl {
     resume: string | null,
     prompt: string,
     synthetic = false,
+    options: { recoveryId?: string; onPromptAccepted?: () => void } = {},
   ): Promise<void> {
+    const { recoveryId, onPromptAccepted } = options;
     const agent = getAgent(this.#db, agentId);
     const job = agent ? getJob(this.#db, agent.jobId) : undefined;
     if (!agent || !job) return;
-    if (this.#afterFinish(job, agentId, null, () => void this.#launchWithPrompt(agentId, resume, prompt, synthetic))) return;
-    if (this.#restoreFirst(job, () => void this.#launchWithPrompt(agentId, resume, prompt, synthetic))) return;
+    if (!onPromptAccepted && this.#afterFinish(job, agentId, null, () => void this.#launchWithPrompt(agentId, resume, prompt, synthetic, options))) return;
+    if (!onPromptAccepted && this.#restoreFirst(job, () => void this.#launchWithPrompt(agentId, resume, prompt, synthetic, options))) return;
     if (this.#refuseGone(agentId, job)) return;
 
     // You wrote to an agent that was waiting for the model: that is its try, with your words (Amendment 123).
@@ -2845,6 +3025,8 @@ export class Supervisor implements AgentControl {
     this.#active.add(agentId);
     this.#pushSlots();
 
+    const turn = { id: recoveryId ?? newId('turn'), recovering: recoveryId !== undefined, deliveryPending: !!onPromptAccepted };
+    this.#turns.set(agentId, turn);
     let outcome;
     const began = Date.now();
     // As in #launch: a throw before the run begins is a failed resume, and frees the slot (Amendment 149).
@@ -2882,7 +3064,13 @@ export class Supervisor implements AgentControl {
       this.#runners.set(agentId, runner);
 
       this.#noteActionPrompt(agentId, prompt, synthetic);
-      outcome = await runner.run({ prompt, resume, synthetic });
+      outcome = await runner.run({
+        prompt, resume, synthetic,
+        ...(onPromptAccepted ? { onPromptAccepted: () => {
+          onPromptAccepted();
+          turn.deliveryPending = false;
+        } } : {}),
+      });
     } catch (err) {
       outcome = {
         sessionId: null,

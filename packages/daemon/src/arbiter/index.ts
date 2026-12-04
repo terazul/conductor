@@ -1,3 +1,5 @@
+import type { Agent } from '@conductor/shared';
+import type { Question } from '@conductor/shared';
 /**
  * The Arbiter — every human decision in one place.
  *
@@ -144,6 +146,8 @@ export interface AgentControl {
    * count against the slot limit, so the supervisor recounts and may start queued work.
    */
   slotsChanged?(): void;
+  turnOrigin?(agentId: string): { turnId?: string; actionNumber?: number };
+  deliverTurnAnswer?(request: RequestRecord, decision: Extract<Decision, { type: 'answer' }>, by: DecisionSummary['by']): Promise<void>;
   actionQuestion?(agentId: string): { number: number; blocked: boolean } | undefined;
   /** Relaunch a parked agent with options.resume so its pending call proceeds. */
   resumeParked(agentId: string): void;
@@ -198,6 +202,25 @@ export class Arbiter {
 
   #broadcastPending(): void {
     hub().broadcast({ type: 'pending', pending: this.pending() });
+  }
+
+  /** A turn ended with a structured question instead of a live callback. */
+  parkTurnQuestion(agent: Agent, turnId: string, actionNumber: number | undefined, questions: Question[]): void {
+    const duplicate = this.openFor(agent.id).find((r) => r.kind === 'question' && r.actionNumber === actionNumber &&
+      JSON.stringify(r.questions?.map((q) => q.question)) === JSON.stringify(questions.map((q) => q.question)));
+    if (duplicate) return;
+    const requestId = newId('req');
+    const label = questions.map((q) => q.question).join(' ');
+    insertRequest(this.#db, {
+      id: requestId, agentId: agent.id, jobId: agent.jobId, projectId: agent.projectId,
+      kind: 'question', blockMode: 'parked', toolName: 'turn_outcome', toolUseId: null,
+      input: {}, label, questions, createdAt: nowIso(), turnId, actionNumber,
+    });
+    eventLog().emit(
+      { projectId: agent.projectId, jobId: agent.jobId, agentId: agent.id },
+      { kind: 'request', requestId, requestKind: 'question', blockMode: 'parked', label },
+    );
+    this.#broadcastPending();
   }
 
   /**
@@ -396,6 +419,7 @@ export class Arbiter {
     const label = toolLabel(ask.toolName, ask.input, agent.jobId);
 
     const record: Omit<RequestRecord, 'resolvedAt' | 'decision'> = {
+      ...this.#control?.turnOrigin?.(agent.id),
       id: requestId,
       agentId: agent.id,
       jobId: agent.jobId,
@@ -512,13 +536,25 @@ export class Arbiter {
    * Answer an open request. Held requests resolve the live promise; parked ones
    * record the decision and relaunch the agent with options.resume.
    */
-  decide(requestId: string, decision: Decision, by: DecisionSummary['by'] = 'human'): void {
+  decide(requestId: string, decision: Decision, by: DecisionSummary['by'] = 'human'): void | Promise<void> {
     const request = getRequest(this.#db, requestId);
     if (!request) throw new Error(`no such request ${requestId}`);
     if (request.resolvedAt) throw new Error(`request ${requestId} is already resolved`);
 
     const agent = getAgent(this.#db, request.agentId);
     if (!agent) throw new Error(`request ${requestId} has no agent`);
+
+    if (decision.type === 'answer' && request.kind !== 'question') throw new Error('This request needs an approval decision.');
+    if (request.kind === 'question' && request.toolName === 'turn_outcome') {
+      if (decision.type !== 'answer' || !this.#control?.deliverTurnAnswer) throw new Error('This request needs an answer.');
+      return this.#control.deliverTurnAnswer(request, decision, by).then(() => {
+        eventLog().emit(
+          { projectId: agent.projectId, jobId: agent.jobId, agentId: agent.id },
+          { kind: 'resolved', requestId, decision: { type: 'answer', by } },
+        );
+        this.#broadcastPending();
+      });
+    }
 
     if (decision.type === 'allow_always') this.#persistRules(request.agentId, decision.suggestions);
 

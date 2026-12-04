@@ -31,6 +31,8 @@
  *   lsof -ti :7802 | xargs kill -9
  */
 
+import { TURN_OUTCOME_INSTRUCTIONS } from './turn-outcome.js';
+import { fakeClaudeOutcome } from './verify-turn-fixture.js';
 import { CONDUCTOR_LINES, MESSAGE_LINE, SHOWN_LINE, TURN_END_LINE } from './background.js';
 import { codexRuntime } from './backends/codex-client.js';
 import { codexAutonomyProblem, codexScript, codexSuggestions } from './backends/codex.js';
@@ -70,7 +72,7 @@ import type { PermissionRequest, PermissionRequestResult, SessionConfig, Session
 import { build } from '../index.js';
 import { MCP_TOOLS, callTool, toolsFor } from '../routes/helpers.js';
 /** Every agent's Actions tools (Amendment 225), after its own. */
-const ACTS = ['actions_list', 'action_add', 'action_update', 'action_next', 'action_close', 'action_blocked', 'action_delete', 'action_group_delete'];
+const ACTS = ['turn_outcome', 'actions_list', 'action_add', 'action_update', 'action_next', 'action_close', 'action_blocked', 'action_delete', 'action_group_delete'];
 /** A tool list's names, the Actions tools every agent has left out: what is particular to this agent. */
 const own = (names: readonly string[]): string => names.filter((n) => !ACTS.includes(n.replace(/^mcp__conductor__/, ''))).join();
 import { openDb, row, type Db } from '../db/index.js';
@@ -374,6 +376,7 @@ function fakeQuery({
       await new Promise<void>((r) => (wake = r));
     }
     const r = result;
+    if (!r.isError && (!r.subtype || r.subtype === 'success')) fakeClaudeOutcome(options);
     yield {
       type: 'result',
       subtype: r.subtype ?? (r.isError ? 'error_during_execution' : 'success'),
@@ -466,6 +469,9 @@ function fakeCopilotClient(): CopilotClientLike {
       aborts: 0,
       disconnected: false,
       emit(type, data, extra = {}) {
+        if (type === 'session.idle' && !(data as { aborted?: boolean }).aborted) {
+          callTool(id, 'turn_outcome', { status: 'complete' });
+        }
         const e = { id: `ev${(eventSeq += 1)}`, parentId: null, timestamp: nowIso(), type, data, ...extra } as unknown as SessionEvent;
         for (const h of [...handlers]) h(e);
       },
@@ -2359,6 +2365,7 @@ async function main(): Promise<void> {
     runs[restartRuns]?.options.resume === 'sess_restarted' && runs[restartRuns]?.prompts[0] === 'after the restart' && listScheduled(reopenedPump).every((m) => m.agentId !== 'agt_restarted'),
     JSON.stringify(runs[restartRuns]?.prompts),
   );
+  supSlot.reportTurnOutcome('agt_restarted', { status: 'complete' });
   runs[restartRuns]?.finish({ cost: 0, reason: 'completed' });
   await until(() => getAgent(db, 'agt_restarted')?.status === 'done');
   reopenedPump.close();
@@ -3934,13 +3941,13 @@ async function main(): Promise<void> {
     const plain = runFor('builder');
     check(
       "its system prompt is appended to Claude Code's own",
-      JSON.stringify(first?.options.systemPrompt) === JSON.stringify({ type: 'preset', preset: 'claude_code', append: `${PROMPT68}\n\n${CONDUCTOR_LINES}` }),
+      JSON.stringify(first?.options.systemPrompt) === JSON.stringify({ type: 'preset', preset: 'claude_code', append: `${PROMPT68}\n\n${CONDUCTOR_LINES}\n\n${TURN_OUTCOME_INSTRUCTIONS}` }),
       JSON.stringify(first?.options.systemPrompt),
     );
     check('and its skills are the ones passed', JSON.stringify(first?.options.skills) === '["pdf","docx"]', JSON.stringify(first?.options.skills));
     check('every agent is told to put a message it drafts in a ```message block, after the turn-end line (Amendment 207)', CONDUCTOR_LINES === `${TURN_END_LINE}\n\n${MESSAGE_LINE}` && /fenced block marked message/.test(MESSAGE_LINE) && /```message/.test(MESSAGE_LINE) && /four backticks/.test(MESSAGE_LINE));
     check('…and where its replies are shown: the web view, a copy button on each reply and block, so no "no copy button" and no pbcopy unasked (Amendment 217)', MESSAGE_LINE.endsWith(SHOWN_LINE) && CONDUCTOR_LINES.endsWith(SHOWN_LINE) && /Conductor's web view, rendered as markdown/.test(SHOWN_LINE) && /copy button on each reply/.test(SHOWN_LINE) && /between tool calls/.test(SHOWN_LINE) && /Don't tell them there is no copy button/.test(SHOWN_LINE) && /pbcopy, xclip\) unless\s+they ask you to/.test(SHOWN_LINE));
-    check('an agent without a persona gets only the turn-end line (Amendment 133), and no skills', plain !== undefined && JSON.stringify(plain.options.systemPrompt) === JSON.stringify({ type: 'preset', preset: 'claude_code', append: CONDUCTOR_LINES }) && !('skills' in plain.options), JSON.stringify(plain?.options.systemPrompt));
+    check('an agent without a persona gets only the turn-end line (Amendment 133), and no skills', plain !== undefined && JSON.stringify(plain.options.systemPrompt) === JSON.stringify({ type: 'preset', preset: 'claude_code', append: `${CONDUCTOR_LINES}\n\n${TURN_OUTCOME_INSTRUCTIONS}` }) && !('skills' in plain.options), JSON.stringify(plain?.options.systemPrompt));
 
     first?.finish({ cost: 0, reason: 'completed' });
     plain?.finish({ cost: 0, reason: 'completed' });
@@ -3952,13 +3959,13 @@ async function main(): Promise<void> {
     check('in its own session', typeof resumed?.options.resume === 'string' && resumed.options.resume === getAgent(db, withId)?.sdkSessionId, String(resumed?.options.resume));
     check(
       'carrying its system prompt and skills again',
-      JSON.stringify(resumed?.options.systemPrompt) === JSON.stringify({ type: 'preset', preset: 'claude_code', append: `${PROMPT68}\n\n${CONDUCTOR_LINES}` }) && JSON.stringify(resumed?.options.skills) === '["pdf","docx"]',
+      JSON.stringify(resumed?.options.systemPrompt) === JSON.stringify({ type: 'preset', preset: 'claude_code', append: `${PROMPT68}\n\n${CONDUCTOR_LINES}\n\n${TURN_OUTCOME_INSTRUCTIONS}` }) && JSON.stringify(resumed?.options.skills) === '["pdf","docx"]',
       JSON.stringify({ systemPrompt: resumed?.options.systemPrompt, skills: resumed?.options.skills }),
     );
     resumed?.finish({ cost: 0, reason: 'completed' });
     await until(() => getAgent(db, withId)?.status === 'done');
     await send('POST', `/api/agents/${plainId}/message`, { text: 'one more thing' });
-    check('and a resume of one without stays without: only the turn-end line, and no skills', await until(() => runs.length === before + 2) && JSON.stringify(runs.at(-1)?.options.systemPrompt) === JSON.stringify({ type: 'preset', preset: 'claude_code', append: CONDUCTOR_LINES }) && !('skills' in (runs.at(-1)?.options ?? {})));
+    check('and a resume of one without stays without: only the turn-end line, and no skills', await until(() => runs.length === before + 2) && JSON.stringify(runs.at(-1)?.options.systemPrompt) === JSON.stringify({ type: 'preset', preset: 'claude_code', append: `${CONDUCTOR_LINES}\n\n${TURN_OUTCOME_INSTRUCTIONS}` }) && !('skills' in (runs.at(-1)?.options ?? {})));
     runs.at(-1)?.finish({ cost: 0, reason: 'completed' });
     await until(() => sup.slots.used === 0);
 
@@ -3980,7 +3987,7 @@ async function main(): Promise<void> {
     const successor = BUILT_IN_PERSONAS.find((b) => b.id === 'developer')!;
     check(
       'and launches as the persona the builder is now, the developer',
-      JSON.stringify(helperRun?.options.systemPrompt) === JSON.stringify({ type: 'preset', preset: 'claude_code', append: `${successor.systemPrompt.trim()}\n\n${CONDUCTOR_LINES}` }) &&
+      JSON.stringify(helperRun?.options.systemPrompt) === JSON.stringify({ type: 'preset', preset: 'claude_code', append: `${successor.systemPrompt.trim()}\n\n${CONDUCTOR_LINES}\n\n${TURN_OUTCOME_INSTRUCTIONS}` }) &&
         JSON.stringify(helperRun?.options.skills ?? []) === JSON.stringify(successor.skills),
       JSON.stringify(helperRun?.options.systemPrompt).slice(0, 120),
     );
@@ -4050,8 +4057,13 @@ async function main(): Promise<void> {
         throw new Error(`unexpected Codex method ${method}`);
       },
       watch: (_threadId: string, on: (m: Record<string, unknown>) => void) => {
-        const finish = (status: 'completed' | 'failed' | 'interrupted') =>
+        const thread = codexCalls.findLast((c) => c.method === 'thread/start' || c.method === 'thread/resume');
+        const config = thread?.params.config as { mcp_servers?: { conductor?: { url: string } } } | undefined;
+        const id = config?.mcp_servers?.conductor?.url.split('/').at(-1);
+        const finish = (status: 'completed' | 'failed' | 'interrupted') => {
+          if (status === 'completed' && id) callTool(id, 'turn_outcome', { status: 'complete' });
           on({ method: 'turn/completed', params: { turn: { status } } });
+        };
         if (autoCompleteCodex) setTimeout(() => finish('completed'), 20);
         else finishCodex = finish;
         return () => {};
@@ -4367,8 +4379,8 @@ async function main(): Promise<void> {
       JSON.stringify(s1?.config),
     );
     check('and it is sent the job prompt', s1?.prompts[0]?.prompt === 'the job_agt_cp1 prompt', JSON.stringify(s1?.prompts));
-    check('and told, appended to the runtime\'s own, to put a message it drafts in a ```message block (Amendment 207)', JSON.stringify(s1?.config.systemMessage) === JSON.stringify({ mode: 'append', content: MESSAGE_LINE }), JSON.stringify(s1?.config.systemMessage));
-    check('…which tells it, as Claude is told, where its replies are shown and not to pbcopy unasked (Amendment 217)', typeof s1?.config.systemMessage?.content === 'string' && s1.config.systemMessage.content.endsWith(SHOWN_LINE) && /no copy button/.test(s1.config.systemMessage.content));
+    check('and told, appended to the runtime\'s own, to put a message it drafts in a ```message block (Amendment 207)', JSON.stringify(s1?.config.systemMessage) === JSON.stringify({ mode: 'append', content: `${MESSAGE_LINE}\n\n${TURN_OUTCOME_INSTRUCTIONS}` }), JSON.stringify(s1?.config.systemMessage));
+    check('…which tells it, as Claude is told, where its replies are shown and not to pbcopy unasked (Amendment 217)', typeof s1?.config.systemMessage?.content === 'string' && s1.config.systemMessage.content.includes(SHOWN_LINE) && /no copy button/.test(s1.config.systemMessage.content));
     check('the session id stored is the one we chose', getAgent(db, 'agt_cp1')?.sdkSessionId === 'agt_cp1');
     s1?.emit('assistant.message', { messageId: 'm1', content: 'On it.' });
     s1?.emit('tool.execution_start', { toolCallId: 't1', toolName: 'view', arguments: { path: join(ROOT, 'README.md') } });
@@ -4400,7 +4412,7 @@ async function main(): Promise<void> {
       msg.body.delivery === 'resumed' && s1b?.resumed === true && fakeCopilot.resumes.slice(resumes0).join() === 'agt_cp1',
       JSON.stringify(fakeCopilot.resumes),
     );
-    check('and the resume is told the message line too, as the first run was (Amendment 207)', JSON.stringify(s1b?.config.systemMessage) === JSON.stringify({ mode: 'append', content: MESSAGE_LINE }), JSON.stringify(s1b?.config.systemMessage));
+    check('and the resume is told the message line too, as the first run was (Amendment 207)', JSON.stringify(s1b?.config.systemMessage) === JSON.stringify({ mode: 'append', content: `${MESSAGE_LINE}\n\n${TURN_OUTCOME_INSTRUCTIONS}` }), JSON.stringify(s1b?.config.systemMessage));
     check(
       'and the resume is given its callbacks and folder again',
       typeof s1b?.config.onPermissionRequest === 'function' && s1b?.config.workingDirectory === ROOT && (s1b?.config as { continuePendingWork?: boolean }).continuePendingWork === false,
@@ -4525,7 +4537,7 @@ async function main(): Promise<void> {
     const sLead = await sessionOf('agt_cp_lead');
     type InProcessTool = { name: string; skipPermission?: boolean; handler?: (a: unknown, i: unknown) => unknown };
     const leadTools = (sLead?.config.tools ?? []) as InProcessTool[];
-    check('a Copilot agent with a persona is told its persona, then the message line (Amendment 207)', JSON.stringify(sLead?.config.systemMessage) === JSON.stringify({ mode: 'append', content: `Lead the hand-off.\n\n${MESSAGE_LINE}` }), JSON.stringify(sLead?.config.systemMessage));
+    check('a Copilot agent with a persona is told its persona, then the message line (Amendment 207)', JSON.stringify(sLead?.config.systemMessage) === JSON.stringify({ mode: 'append', content: `Lead the hand-off.\n\n${MESSAGE_LINE}\n\n${TURN_OUTCOME_INSTRUCTIONS}` }), JSON.stringify(sLead?.config.systemMessage));
     check('a Copilot agent others wait for is given hand_off, needing no permission (Amendment 104)', own(leadTools.map((t) => t.name)) === 'hand_off' && leadTools.every((t) => t.skipPermission === true), JSON.stringify(leadTools.map((t) => t.name)));
     const refusedBlank = (await leadTools[0]?.handler?.({ summary: '  ' }, {})) as { resultType?: string; error?: string } | undefined;
     check('a blank summary is a failure the model reads, not a hand-off', refusedBlank?.resultType === 'failure' && /needs a summary/.test(refusedBlank.error ?? '') && getHandoff(db, 'agt_cp_lead').summary === null, JSON.stringify(refusedBlank));
@@ -4749,6 +4761,7 @@ async function main(): Promise<void> {
               resume: opts.resume ?? null,
               end: ({ input, output }) => {
                 live = false;
+                callTool(scope.agentId, 'turn_outcome', { status: 'complete' });
                 const sid = `${provider}_sess_${scope.agentId}`;
                 setAgentSession(d, scope.agentId, sid);
                 // The real backend adds each call's tokens to the agent's day as they arrive (Amendment 129);
@@ -6213,6 +6226,7 @@ async function main(): Promise<void> {
     await settle(100);
     const pushedFree = ws.frames.filter((f): f is Extract<ServerFrame, { type: 'entities' }> => f.type === 'entities').flatMap((f) => f.agents ?? []).filter((a) => a.id === 'l_arch');
     check('and an open page is pushed the agent without it', pushedFree.at(-1)?.handoffHeld === undefined && pushedFree.at(-1)?.status === 'done', JSON.stringify(pushedFree.at(-1)));
+    sup2.reportTurnOutcome('l_dev', { status: 'complete' });
     devRunL.finish({ cost: 0, reason: 'completed' });
     check('the developer, which nobody waits for, ends done', await until(() => getAgent(db, 'l_dev')?.status === 'done'));
     reopened.close();
@@ -6248,6 +6262,7 @@ async function main(): Promise<void> {
       noteL,
     );
     check('it is taken: the column is empty again, so a second resume gets no stale note', getRerunPending(db, 'n_dev') === null);
+    supB.reportTurnOutcome('n_dev', { status: 'complete' });
     runs[atN]?.finish({ cost: 0, reason: 'completed' });
     check('and the developer ends done', await until(() => getAgent(db, 'n_dev')?.status === 'done'));
     reopened2.close();
@@ -6576,6 +6591,7 @@ async function main(): Promise<void> {
           await new Promise<void>((r) => (wake = r));
         }
         const r = result;
+        if (!r.isError && (!r.subtype || r.subtype === 'success')) fakeClaudeOutcome(options);
         yield {
           type: 'result',
           subtype: r.subtype ?? (r.isError ? 'error_during_execution' : 'success'),
@@ -7561,7 +7577,7 @@ async function main(): Promise<void> {
       JSON.stringify(first),
     );
     check('and it was not stopped: done, not paused or failed, with no budget-reached alert', getAgent(db, 'b_over')?.status === 'done' && stops('b_over').length === 0, getAgent(db, 'b_over')?.status);
-    check('every tab hears it', eyes.frames.some((f) => f.type === 'alerts' && f.alerts.some((a) => a.kind === 'budget_over' && a.agentIds.includes('b_over'))));
+    check('every tab hears it', await until(() => eyes.frames.some((f) => f.type === 'alerts' && f.alerts.some((a) => a.kind === 'budget_over' && a.agentIds.includes('b_over')))));
     check('and a fresh tab gets it in the snapshot', (await get<Snapshot>('/api/snapshot')).body.alerts.some((a) => a.id === first?.id));
 
     at = runs.length;
@@ -7799,7 +7815,7 @@ async function main(): Promise<void> {
     check('says to ask the user with the question tool when unsure', /ask the user with the question tool \(AskUserQuestion, or ask_user\)/.test(p0));
     check('says to send work back, at most twice a role', /send the work back/.test(p0) && /at most 2 times/.test(p0) && /started at most 3 times in all/.test(p0));
     check('and that its helpers have no hand_off', /no hand_off tool/.test(p0) && /up to 9 helpers in all/.test(p0));
-    check('it runs on its persona: the architect prompt', JSON.stringify(orchRun.options.systemPrompt) === JSON.stringify({ type: 'preset', preset: 'claude_code', append: `ARCHITECT PROMPT o128\n\n${CONDUCTOR_LINES}` }));
+    check('it runs on its persona: the architect prompt', JSON.stringify(orchRun.options.systemPrompt) === JSON.stringify({ type: 'preset', preset: 'claude_code', append: `ARCHITECT PROMPT o128\n\n${CONDUCTOR_LINES}\n\n${TURN_OUTCOME_INSTRUCTIONS}` }));
 
     const mcp = (agentId: string, method: string, params: Record<string, unknown> = {}) =>
       send<{ result?: { content?: { text: string }[]; isError?: boolean; tools?: { name: string; inputSchema: { properties?: Record<string, { enum?: string[] }>; required?: string[] } }[] } }>('POST', `/mcp/agents/${agentId}`, { jsonrpc: '2.0', id: 1, method, params });
@@ -7820,11 +7836,11 @@ async function main(): Promise<void> {
     check("with the persona's prompt and skills, stored for every run", JSON.stringify(getAgentPersona(db, dev1.id)) === JSON.stringify({ persona: 'developer', systemPrompt: 'DEVELOPER PROMPT o128', skills: ['tdd'] }), JSON.stringify(getAgentPersona(db, dev1.id)));
     check("and the brief is the role's, then the orchestrator's, then what to reply with", (() => {
       const b = getAgentBrief(db, dev1.id) ?? '';
-      return b.includes('You are the developer in a pipeline the orchestrator runs') && b.includes('Implement the work.') && b.includes('Build the parser in src/parse.ts.') && b.includes('what you did, what you decided and why');
+      return b.includes('You are the developer in a pipeline the orchestrator runs') && b.includes('Implement the work.') && b.includes('Build the parser in src/parse.ts.') && b.includes('commands run and results') && b.includes('any reproducible failure');
     })(), getAgentBrief(db, dev1.id) ?? '');
     await until(() => runs.some((r) => (r.prompts[0] ?? '').includes('Build the parser in src/parse.ts.')));
     const devRun = runs.find((r) => (r.prompts[0] ?? '').includes('Build the parser in src/parse.ts.'))!;
-    check('it launches on that model, with that persona and skills', devRun.options.model === O_SONNET && JSON.stringify(devRun.options.systemPrompt) === JSON.stringify({ type: 'preset', preset: 'claude_code', append: `DEVELOPER PROMPT o128\n\n${CONDUCTOR_LINES}` }) && JSON.stringify(devRun.options.skills) === '["tdd"]', JSON.stringify([devRun.options.model, devRun.options.systemPrompt]));
+    check('it launches on that model, with that persona and skills', devRun.options.model === O_SONNET && JSON.stringify(devRun.options.systemPrompt) === JSON.stringify({ type: 'preset', preset: 'claude_code', append: `DEVELOPER PROMPT o128\n\n${CONDUCTOR_LINES}\n\n${TURN_OUTCOME_INSTRUCTIONS}` }) && JSON.stringify(devRun.options.skills) === '["tdd"]', JSON.stringify([devRun.options.model, devRun.options.systemPrompt]));
     check('and is told the job, and its role — not that it works beside others', (devRun.prompts[0] ?? '').startsWith('the orchestrated prompt') && /Your role is developer\./.test(devRun.prompts[0] ?? '') && !/Other helpers are working/.test(devRun.prompts[0] ?? ''));
 
     const asRev = await startOver(orchId, { role: 'reviewer', task: 'Review src/parse.ts against the brief.', tier: 'haiku' });
@@ -7967,7 +7983,7 @@ async function main(): Promise<void> {
     await until(() => scopes.length > 0);
     check("its backend is given the roles, to build start_helper from in-process", scopes[0]?.helperCap === 6 && scopes[0]?.roles?.map((r) => r.id).join() === 'developer,reviewer' && scopes[0]?.roles?.find((r) => r.id === 'reviewer')?.reads === true && scopes[0]?.roles?.find((r) => r.id === 'developer')?.reads === undefined, JSON.stringify(scopes[0]));
     const copilotTool = toolsFor({ helperCap: scopes[0]?.helperCap, roles: scopes[0]?.roles }).find((t) => t.name === 'start_helper');
-    check('which is the schema Claude\'s endpoint serves: a role is required, and a tier is not offered where no tier was listed', JSON.stringify(copilotTool?.inputSchema['required']) === '["role","task"]' && /developer, reviewer \(reads only\)/.test(copilotTool?.description ?? ''));
+    check('which is the schema Claude\'s endpoint serves: a role is required, and a tier is not offered where no tier was listed', JSON.stringify(copilotTool?.inputSchema['required']) === '["role","task"]' && /developer \(on gpt-5\), reviewer \(on gpt-5, reads only\)/.test(copilotTool?.description ?? ''));
     const cpHelper = await startOver(onCopilot.body.agents?.[0]?.id ?? '~', { role: 'reviewer', task: 'Review it.' });
     const cpH = helpersOf(db, onCopilot.body.agents?.[0]?.id ?? '~')[0];
     check('a role starts there too, on the same provider, read-only and capped in tokens', !cpHelper.isError && cpH?.provider === 'copilot' && cpH.model === 'gpt-5' && cpH.autonomy.budgetTokens === 500_000 && readOnlyRefusal('reviewer', cpH.autonomy) === null, cpHelper.text);
@@ -8545,7 +8561,7 @@ async function main(): Promise<void> {
     sdk.query = fakeQuery as typeof sdk.query;
     for (const r of runs) if (!r.finished) r.finish({ cost: 0 });
     await until(() => sup.slots.used === 0);
-    const append = (prompt: string | null): unknown => ({ type: 'preset', preset: 'claude_code', append: prompt ? `${prompt}\n\n${CONDUCTOR_LINES}` : CONDUCTOR_LINES });
+    const append = (prompt: string | null): unknown => ({ type: 'preset', preset: 'claude_code', append: [prompt, CONDUCTOR_LINES, TURN_OUTCOME_INSTRUCTIONS].filter(Boolean).join('\n\n') });
     const setPersonas = (raw: string | null) => send('PATCH', '/api/settings', { settings: { [PERSONAS_KEY]: raw } });
     const autonomyOf = (id: string, a: Record<string, unknown>) => send<{ appliesTo?: string; detail?: string }>('POST', `/api/agents/${id}/autonomy`, { autonomy: a });
     const runOf = async (text: string, nth = 1): Promise<FakeRun | undefined> => {

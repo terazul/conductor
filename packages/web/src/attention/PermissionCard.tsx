@@ -149,6 +149,7 @@ export function PermissionCard({
         )}
 
         <Kv k="tool" v={request.toolName} />
+        {request.actionNumber !== undefined && <Kv k="Action" v={`#${request.actionNumber}`} />}
         {request.cwd !== undefined && <Kv k="cwd" v={request.cwd} />}
         {request.matchedRule !== undefined && (
           <Kv k="matched rule" v={request.matchedRule} tone="var(--need)" />

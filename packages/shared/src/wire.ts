@@ -994,18 +994,20 @@ export type AlertKind =
    * and went on, and needs you. `detail` is what it needs. Clears when the item comes off hold.
    */
   | 'action_blocked'
-  | 'action_ready';
+  | 'action_ready'
+  | 'turn_complete'
+  | 'turn_manual'
+  | 'turn_unresolved';
 
-/**
- * Alerts that are status, not a call for you (Amendment 234): a job merged by its when-done steps (even one
- * that stopped at a later step, like push), a job finished and offered to merge, and the budget warnings,
- * which only warn. They don't count in the amber "needs you" numbers, don't raise a desktop notice, and are
- * listed apart, under Updates, in Needs You. Everything else, failures and blocks above all, needs you.
- */
-export const STATUS_ALERT_KINDS: readonly AlertKind[] = ['merged', 'finished', 'budget_over', 'daily_budget', 'monthly_budget'];
+/** Informational alerts appear under Updates and leave the attention count alone. */
+export const STATUS_ALERT_KINDS: readonly AlertKind[] = [
+  'merged', 'finished', 'budget_over', 'daily_budget', 'monthly_budget', 'reconnecting',
+  'action_ready', 'action_stalled', 'turn_complete', 'turn_unresolved',
+];
 
-export function alertIsStatus(alert: Pick<Alert, 'kind'>): boolean {
-  return STATUS_ALERT_KINDS.includes(alert.kind);
+export function alertIsStatus(alert: Pick<Alert, 'kind'> & Partial<Pick<Alert, 'cause' | 'gaveUp'>>): boolean {
+  return STATUS_ALERT_KINDS.includes(alert.kind) ||
+    (alert.kind === 'connection' && alert.cause !== undefined && alert.cause !== 'auth' && !alert.gaveUp);
 }
 
 /**
@@ -1017,6 +1019,7 @@ export function alertIsStatus(alert: Pick<Alert, 'kind'>): boolean {
  * held in memory, because they describe the present.
  */
 export interface Alert {
+  turnId?: string;
   /** Stable for one occurrence. The same agent failing again gets a new id. */
   id: string;
   kind: AlertKind;

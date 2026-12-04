@@ -35,6 +35,7 @@
  * up as they arrive. The stored spend is never changed and never estimated.
  */
 
+import { TURN_OUTCOME_INSTRUCTIONS } from '../turn-outcome.js';
 import { MESSAGE_LINE } from '../background.js';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -456,7 +457,7 @@ export class CopilotBackend implements AgentBackend {
       // Appended to the runtime's own, like Claude's preset `append`. Never `replace`,
       // which drops the runtime's guardrails.
       // With how to hand over a message (Amendment 207), so a draft is a ```message block here too.
-      systemMessage: { mode: 'append' as const, content: systemPrompt?.trim() ? `${systemPrompt.trim()}\n\n${MESSAGE_LINE}` : MESSAGE_LINE },
+      systemMessage: { mode: 'append' as const, content: [systemPrompt?.trim(), MESSAGE_LINE, actions && TURN_OUTCOME_INSTRUCTIONS].filter(Boolean).join('\n\n') },
       ...(excluded.length > 0 ? { excludedTools: excluded } : {}),
       ...(tools.length > 0 ? { tools } : {}),
       onPermissionRequest: (req) => this.#onPermission(req),
@@ -676,6 +677,7 @@ export class CopilotBackend implements AgentBackend {
       } else if (opts.prompt.length > 0) {
         this.#emit({ kind: 'user_text', text: opts.prompt, ...(opts.synthetic ? { synthetic: true } : {}) });
         await session.send({ prompt: opts.prompt });
+        opts.onPromptAccepted?.();
       } else {
         // Nothing to say and nothing deferred to re-offer: there is no turn to wait for.
         this.#finish({ kind: 'idle' });

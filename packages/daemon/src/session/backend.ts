@@ -137,6 +137,7 @@ export interface RunOutcome {
 }
 
 export interface RunOpts {
+  onPromptAccepted?: () => void;
   prompt: string;
   resume?: string | null;
   /** Conductor's own text rather than the human's — a resume nudge. */

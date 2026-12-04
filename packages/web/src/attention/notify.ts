@@ -174,18 +174,16 @@ export type LadderTarget = { requestId: string } | { alertId: string } | { proje
 const URGENT_AFTER_MS = 12 * 60_000;
 
 /**
- * The tab badge: everything that needs you, and every finished job you haven't seen
- * (Amendment 87). Red only for a request left waiting — an alert doesn't age into
- * urgency, it needed you from the start, and a finished job is only news.
+ * The tab badge counts requests and input-requiring alerts. A request that has
+ * waited past the urgency threshold turns it red.
  */
 export function badgeState(
   pending: readonly PendingRequest[],
   alertCount: number,
   now: number,
-  finishedCount = 0,
 ): { count: number; urgent: boolean } {
   const oldestMs = pending.reduce((worst, r) => Math.max(worst, waitingMs(r.createdAt, now)), 0);
-  return { count: pending.length + alertCount + finishedCount, urgent: oldestMs >= URGENT_AFTER_MS };
+  return { count: pending.length + alertCount, urgent: oldestMs >= URGENT_AFTER_MS };
 }
 
 /** What should chime now and hasn't: a request once it has waited 60s, an alert at once. */
@@ -442,7 +440,7 @@ export function useLadderEffects(
   const activate = useRef(onActivate);
   activate.current = onActivate;
 
-  const { count, urgent } = badgeState(pending, alerts.length, now, finished.length);
+  const { count, urgent } = badgeState(pending, alerts.length, now);
   liveFinished = finished;
 
   // A permission granted or revoked in browser settings since last load.

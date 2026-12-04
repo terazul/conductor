@@ -206,8 +206,9 @@ export const READ_ONLY_BASH_DENIED: readonly string[] = [
  * Why `autonomy` doesn't keep a reading role read-only, or null when it does: the write
  * tools denied, and a mode that changes nothing unasked (plan, or ask me).
  */
-export function readOnlyRefusal(role: AgentRole, autonomy: Pick<Autonomy, 'mode' | 'disallowedTools'>): string | null {
+export function readOnlyRefusal(role: AgentRole, autonomy: Pick<Autonomy, 'mode' | 'disallowedTools'>, provider?: string): string | null {
   if (!isReadOnlyRole(role)) return null;
+  if (provider === 'codex') return autonomy.mode === 'plan' ? null : `${role} is a reading role, so Codex requires read-only mode`;
   const missing = WRITE_TOOLS.filter((t) => !autonomy.disallowedTools.includes(t));
   if (missing.length > 0) return `${role} is a reading role, so ${missing.join(', ')} must be in disallowedTools`;
   if (autonomy.mode !== 'plan' && autonomy.mode !== 'default') {
@@ -414,5 +415,5 @@ export function marksOrchestrator(
  * orchestrator's prompt and its `start_helper` tell it, and what Spawn marks read-only.
  */
 export function helperReads(role: Pick<HelperRole, 'id' | 'autonomy'>): boolean {
-  return isReadOnlyRole(role.id) || WRITE_TOOLS.every((t) => role.autonomy.disallowedTools.includes(t));
+  return isReadOnlyRole(role.id) || role.autonomy.mode === 'plan' || WRITE_TOOLS.every((t) => role.autonomy.disallowedTools.includes(t));
 }

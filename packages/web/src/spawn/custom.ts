@@ -281,7 +281,8 @@ function parseListed(raw: unknown[]): ListedRole[] {
     if (out.some((o) => o.id === l.id) || out.length >= PIPELINE_ROLES_MAX) continue;
     // And the exact id its persona named, when it named one (Amendment 155).
     const model = typeof l.model === 'string' && l.model.trim() && !TIERS.includes(l.model.trim()) ? l.model.trim() : undefined;
-    out.push({ id: l.id, tier: l.tier as ModelTier, ...(model ? { model } : {}) });
+    const codexModel = typeof l.codexModel === 'string' ? l.codexModel.trim() : '';
+    out.push({ id: l.id, tier: l.tier as ModelTier, ...(model ? { model } : {}), ...(codexModel ? { codexModel } : {}) });
   }
   return out;
 }

@@ -12,11 +12,14 @@
  * If interrupted: lsof -ti :7814 | xargs kill -9
  */
 
+import { fakeClaudeOutcome } from './verify-turn-fixture.js';
 import { execFileSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
+import { Alerts } from './alerts.js';
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ActionItem, Snapshot } from '@conductor/shared';
+import { BUILT_IN_PERSONAS, PERSONAS_KEY, WRITE_TOOLS, withPersona, type ActionItem, type Snapshot } from '@conductor/shared';
 import type { Options, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { build } from '../index.js';
 import { eventLog } from '../eventlog.js';
@@ -28,7 +31,7 @@ import { modelSources } from './models.js';
 import { sdk } from './runner.js';
 import { DEFER_AFTER_MS, QUESTION_DEFER_AFTER_MS } from '../arbiter/index.js';
 import { openRequestsForAgent } from './store.js';
-import { DEFAULT_AUTONOMY, getAgent, insertAgent, insertJob, lastStatusNote } from './store.js';
+import { DEFAULT_AUTONOMY, getAgent, helpersOf, insertAgent, insertJob, lastStatusNote } from './store.js';
 import { answeredNudge, supervisor } from './supervisor.js';
 
 modelSources.gateway = () => Promise.reject(new Error('verify asked the real model API'));
@@ -55,7 +58,7 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<{ 
     headers: body === undefined ? {} : { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  return { status: res.status, body: (await res.json()) as T };
+  return { status: res.status, body: (res.status === 204 ? undefined : await res.json()) as T };
 }
 
 const settle = (ms = 30) => new Promise((r) => setTimeout(r, ms));
@@ -73,19 +76,23 @@ async function until(cond: () => boolean, timeoutMs = 3_000): Promise<boolean> {
 interface FakeRun {
   options: Options;
   prompts: string[];
-  finish(): void;
+  finish(report?: boolean, failed?: boolean): void;
   finished: boolean;
 }
 const runs: FakeRun[] = [];
 
 function fakeQuery({ prompt, options }: { prompt: string | AsyncIterable<SDKUserMessage>; options?: Options }): Query {
   let wake: (() => void) | null = null;
+  let report = true;
+  let failed = false;
   const run: FakeRun = {
     options: options ?? {},
     prompts: [],
     finished: false,
-    finish() {
+    finish(withOutcome = true, withError = false) {
       if (run.finished) return;
+      report = withOutcome;
+      failed = withError;
       run.finished = true;
       wake?.();
     },
@@ -99,10 +106,11 @@ function fakeQuery({ prompt, options }: { prompt: string | AsyncIterable<SDKUser
   async function* messages(): AsyncGenerator<unknown> {
     yield { type: 'system', subtype: 'init', session_id: sessionId };
     if (!run.finished) await new Promise<void>((r) => (wake = r));
+    if (report && !failed) fakeClaudeOutcome(options);
     yield {
       type: 'result',
-      subtype: 'success',
-      is_error: false,
+      subtype: failed ? 'error_during_execution' : 'success',
+      is_error: failed,
       total_cost_usd: 0,
       usage: { input_tokens: 1, output_tokens: 1 },
       session_id: sessionId,
@@ -234,14 +242,15 @@ async function main(): Promise<void> {
 
   const acts = `/api/projects/${projectId}/actions`;
   const snapshot = async () => (await send<Snapshot>('GET', '/api/snapshot')).body;
-  const mapQuestion = 'Should we keep worldwide map coverage or build a regional switch?';
+  // JourneyInHand's historical #15 turn (2026-12-03, event 232593), replayed in this scratch project.
+  const mapQuestion = 'For #15: shall I close it as "measured, decision: keep the whole world", or still build the cut as a switch that stays off?';
   const say = (text: string) => eventLog().emit({ projectId, jobId: 'job_q', agentId: developer }, { kind: 'text', text });
   const first = runs.length;
   const assigned = await send('POST', `${acts}/assign`, { agentId: developer, itemId: map.id });
   check('the assignment tells the developer to surface the exact question in Needs You',
     assigned.status === 200 && await until(() => runs[first]?.prompts.some((p) => /Action #15/.test(p) && /exact question in Needs You/.test(p)) === true));
   say(mapQuestion);
-  runs[first]!.finish();
+  runs[first]!.finish(false);
   check('a chat-only decision while #15 is still Assigned gets one scoped follow-up',
     await until(() => (runs[first + 1]?.prompts.length ?? 0) > 0) &&
     runs[first + 1]!.prompts[0]!.startsWith('Review Action #15') &&
@@ -278,7 +287,7 @@ async function main(): Promise<void> {
 
   await send('POST', `/api/agents/${developer}/message`, { text: 'Write an informal chat reply.' });
   await until(() => runs.length === first + 3);
-  say('What do you think of the map?');
+  say('I can also make a chart if you want one.');
   runs[first + 2]!.finish();
   const ordinary = await snapshot();
   check('an ordinary chat question with other Actions assigned produces no Needs You entry',
@@ -301,11 +310,12 @@ async function main(): Promise<void> {
   check('taking the Action off hold clears the blocked entry and reminds the agent how to ask',
     resumed.body.item.status === 'assigned' && !(await snapshot()).alerts.some((a) => a.id === blocked[0]?.id) &&
     await until(() => runs[first + 4]?.prompts.some((p) => /exact question in Needs You/.test(p)) === true));
-  runs[first + 4]!.finish();
+  runs[first + 4]!.finish(false);
   await until(() => runs.length === first + 6);
-  runs[first + 5]!.finish();
+  runs[first + 5]!.finish(false);
   check('a follow-up that ends without recording an outcome does not repeat or invent a decision',
-    await until(() => getAgent(db, developer)?.status === 'done') && runs.length === first + 6 &&
+    await until(() => getAgent(db, developer)?.status === 'blocked') && runs.length === first + 6 &&
+    (await snapshot()).alerts.some((a) => a.kind === 'turn_unresolved' && a.agentIds.includes(developer)) &&
     !(await snapshot()).pending.some((r) => r.agentId === developer) &&
     getActionItem(db, later.id)?.status === 'assigned');
 
@@ -357,6 +367,21 @@ async function main(): Promise<void> {
       await until(() => codexReply !== undefined) &&
       JSON.stringify(codexReply) === '{"answers":{"map":{"answers":["Regional switch"]}}}' &&
       !(await snapshot()).pending.some((r) => r.agentId === codex));
+    codexReply = undefined;
+    onCodexMessage?.({
+      id: 2, method: 'item/commandExecution/requestApproval',
+      params: { itemId: 'cmd_map', command: 'pnpm test', reason: 'Validate map coverage.' },
+    });
+    await until(() => openRequestsForAgent(db, codex).length === 1);
+    const approval = (await snapshot()).pending.find((r) => r.agentId === codex);
+    check('a real approval keeps its permission controls and originating Action and turn',
+      approval?.kind === 'permission' && approval.toolName === 'Bash' &&
+      approval.actionNumber === coverage.number && approval.turnId === request?.turnId);
+    if (approval) {
+      await send('POST', `/api/requests/${approval.requestId}/decide`, { decision: { type: 'deny', message: 'Use the existing result.' } });
+      check('the real denial reaches Codex through the existing approval callback',
+        await until(() => JSON.stringify(codexReply) === '{"decision":"decline"}'));
+    }
     callTool(codex, 'action_close', { number: coverage.number, summary: 'Recorded the regional switch decision.' });
     onCodexMessage?.({ method: 'turn/completed', params: { turn: { status: 'completed' } } });
     await until(() => getAgent(db, codex)?.status === 'done');
@@ -364,7 +389,77 @@ async function main(): Promise<void> {
     codexRuntime.client = originalCodexClient;
   }
 
-  console.log('\n6 · dependencies, split owners, and resuming a stalled Action');
+  console.log('\n6 · report a required response after the provider turn ends');
+  const manual = 'agt_sign_in';
+  agent(manual, { sdkSessionId: 'session_sign_in' });
+  const startManual = runs.length;
+  await send('POST', `/api/agents/${manual}/message`, { text: 'Deploy the staging site.' });
+  await until(() => runs.length === startManual + 1);
+  const step = 'Sign in to the staging console in your browser.';
+  check('a manual step needs exact instructions',
+    !!callTool(manual, 'turn_outcome', { status: 'waiting_for_user_action' }).isError);
+  callTool(manual, 'turn_outcome', { status: 'waiting_for_user_action', detail: step });
+  runs[startManual]!.finish(false);
+  await until(() => getAgent(db, manual)?.status === 'blocked');
+  const card = (await snapshot()).alerts.find((a) => a.kind === 'turn_manual' && a.agentIds.includes(manual));
+  check('manual step without an Action identifies the originating turn',
+    card?.detail === step && card.projectId === projectId && !!card.turnId && card.actionNumber === undefined);
+  check('the manual step cannot be dismissed as an update',
+    (await send('POST', `/api/alerts/${card!.id}/dismiss`)).status === 404);
+  await send('POST', `/api/agents/${manual}/message`, { text: 'Check whether you still need my sign-in.' });
+  await until(() => runs.length === startManual + 2);
+  callTool(manual, 'turn_outcome', { status: 'waiting_for_user_action', detail: step });
+  runs[startManual + 1]!.finish(false);
+  await until(() => getAgent(db, manual)?.status === 'blocked');
+  const repeated = (await snapshot()).alerts.filter((a) => a.kind === 'turn_manual' && a.agentIds.includes(manual));
+  check('repeating the same step keeps one persistent card', repeated.length === 1 && repeated[0]?.id === card!.id);
+  const reopened = new DatabaseSync(join(ROOT, 'conductor.db'));
+  const reloaded = new Alerts(reopened).list().filter((a) => a.kind === 'turn_manual' && a.agentIds.includes(manual));
+  check('a fresh database reader finds the same manual step and origin', reloaded.length === 1 &&
+    reloaded[0]?.id === card!.id && reloaded[0].turnId === card!.turnId);
+  reopened.close();
+
+  const confirm = `/api/alerts/${card!.id}/complete-step`;
+  const failedDelivery = send('POST', confirm);
+  await until(() => runs.length === startManual + 3);
+  runs[startManual + 2]!.finish(false, true);
+  check('provider refusal keeps the same manual step available to retry',
+    (await failedDelivery).status === 409 && (await snapshot()).alerts.some((a) => a.id === card!.id));
+  const delivered = send('POST', confirm);
+  await until(() => runs.length === startManual + 4 && runs.at(-1)!.prompts.length > 0);
+  check('confirming sends the exact step into the originating session',
+    runs.at(-1)!.options.resume === 'session_sign_in' && runs.at(-1)!.prompts[0]!.includes(step));
+  callTool(manual, 'turn_outcome', { status: 'complete', detail: 'Staging deployment succeeded.' });
+  runs[startManual + 3]!.finish(false);
+  check('accepted delivery clears the step and records the deployment in Updates',
+    (await delivered).status === 204 && await until(() => getAgent(db, manual)?.status === 'done') &&
+    (await snapshot()).alerts.some((a) => a.kind === 'turn_complete' && a.detail === 'Staging deployment succeeded.') &&
+    !(await snapshot()).alerts.some((a) => a.id === card!.id));
+
+  const questioner = 'agt_turn_question';
+  agent(questioner, { sdkSessionId: 'session_turn_question' });
+  const startQuestion = runs.length;
+  await send('POST', `/api/agents/${questioner}/message`, { text: 'Prepare the map.' });
+  await until(() => runs.length === startQuestion + 1);
+  check('a reported approval cannot create a permission grant',
+    !!callTool(questioner, 'turn_outcome', { status: 'waiting_for_approval', detail: 'Run the deploy.' }).isError);
+  callTool(questioner, 'turn_outcome', { status: 'waiting_for_answer', questions: [{ question: mapQuestion, options }] });
+  runs[startQuestion]!.finish(false);
+  await until(() => getAgent(db, questioner)?.status === 'blocked');
+  const finalQuestion = (await snapshot()).pending.find((r) => r.agentId === questioner);
+  check('a final question uses the normal Answer card and carries turn identity',
+    finalQuestion?.kind === 'question' && !!finalQuestion.turnId && finalQuestion.actionNumber === undefined);
+  const finalAnswer = send('POST', `/api/requests/${finalQuestion!.requestId}/decide`, {
+    decision: { type: 'answer', answers: { [mapQuestion]: 'Worldwide' } },
+  });
+  await until(() => runs.length === startQuestion + 2 && runs.at(-1)!.prompts.length > 0);
+  check('a final answer resumes only the originating agent',
+    runs.at(-1)!.options.resume === 'session_turn_question' && runs.at(-1)!.prompts[0]!.includes('Worldwide'));
+  runs.at(-1)!.finish();
+  check('the final question clears after the provider accepts the response', (await finalAnswer).status === 200 &&
+    !(await snapshot()).pending.some((r) => r.requestId === finalQuestion!.requestId));
+
+  console.log('\n7 · dependencies, split owners, and resuming a stalled Action');
   const ownerA = 'agt_queue_a';
   const ownerB = 'agt_queue_b';
   agent(ownerA, { role: 'developer' });
@@ -459,6 +554,189 @@ async function main(): Promise<void> {
     heldAction.status === 200 && heldAction.body.item.status === 'hold' && !heldAction.body.item.blockedReason);
   for (const r of runs) r.finish();
   await until(() => sup.slots.used === 0);
+
+  console.log('\n8 · the same adaptive pipeline on Claude and Codex');
+  type PipelineTurn = {
+    prompt: string;
+    model: unknown;
+    cwd: unknown;
+    readOnly: boolean;
+    persona: unknown;
+    say(text: string): void;
+    finish(status?: 'failed' | 'interrupted'): void;
+    ask(): void;
+    answer(): Promise<boolean>;
+  };
+  const ownerQuestion = 'Should the map keep worldwide coverage?';
+  const workerRoles = ['developer', 'validator', 'reviewer'];
+  const rolePrompt = (role: string) => `Run the ${role} step for the map legend.`;
+  let configuredPersonas: string | null = null;
+  for (const role of workerRoles) {
+    configuredPersonas = withPersona(configuredPersonas, {
+      ...BUILT_IN_PERSONAS.find((p) => p.id === role)!, systemPrompt: rolePrompt(role),
+    });
+  }
+  await send('PATCH', '/api/settings', { settings: { [PERSONAS_KEY]: configuredPersonas } });
+  const codexTurns = new Map<string, PipelineTurn>();
+  let threadCount = 0;
+  let turnCount = 0;
+  codexRuntime.client = async () => {
+    let id = '';
+    let agentId = '';
+    let config: Json = {};
+    let notify: ((message: Json) => void) | undefined;
+    let answer: unknown;
+    return {
+      async call(method, params = {}) {
+        if (method === 'account/read') return { account: { type: 'chatgpt' } };
+        if (method === 'model/list') return { data: ['gpt-6.2-astra', 'gpt-6.2-sol'].map((model) => ({ model })) };
+        if (method === 'thread/start' || method === 'thread/resume') {
+          config = params;
+          const { conductor } = (params.config as { mcp_servers: { conductor: { url: string } } }).mcp_servers;
+          agentId = conductor.url.split('/').at(-1)!;
+          id = typeof params.threadId === 'string' ? params.threadId : `pipeline-thread-${++threadCount}`;
+          return { thread: { id } };
+        }
+        if (method === 'turn/start') {
+          const turnId = `pipeline-turn-${++turnCount}`;
+          codexTurns.set(agentId, {
+            prompt: (params.input as { text: string }[])[0]!.text,
+            model: params.model,
+            cwd: config.cwd,
+            readOnly: (params.sandboxPolicy as { type?: string }).type === 'readOnly',
+            persona: config.developerInstructions,
+            say: (text) => notify?.({ method: 'item/completed', params: { turnId, item: { id: `${turnId}-text`, type: 'agentMessage', text } } }),
+            finish(status) {
+              if (!status) callTool(agentId, 'turn_outcome', { status: 'complete' });
+              notify?.({ method: 'turn/completed', params: { turn: { id: turnId, status: status ?? 'completed' } } });
+            },
+            ask: () => notify?.({
+              id: 42, method: 'item/tool/requestUserInput',
+              params: { turnId, questions: [{ id: 'coverage', question: ownerQuestion, header: 'Coverage', options }] },
+            }),
+            answer: () => until(() => JSON.stringify(answer) === '{"answers":{"coverage":{"answers":["Worldwide"]}}}'),
+          });
+          return { turn: { id: turnId } };
+        }
+        if (method === 'thread/unsubscribe' || method === 'turn/interrupt') return {};
+        throw new Error(`Unexpected Codex method ${method}`);
+      },
+      watch(_id, receive) {
+        notify = receive;
+        return () => { notify = undefined; };
+      },
+      reply(_id, result) { answer = result; },
+      rejectRequest() { throw new Error('Unexpected rejection from Codex'); },
+      close() {},
+    };
+  };
+  try {
+    await send('GET', '/api/models?provider=codex&fresh=1');
+    for (const provider of ['claude', 'codex'] as const) {
+      const codex = provider === 'codex';
+      const leadModel = codex ? 'gpt-6.2-astra' : 'claude-opus-5';
+      const workerModel = codex ? 'gpt-6.2-sol' : 'claude-sonnet-5';
+      const objective = 'Build a map legend. Acceptance: worldwide coverage and passing legend tests.';
+      const launched = await send<{ job: { id: string; worktreePath: string }; agents: { id: string }[]; detail?: string }>('POST', '/api/jobs', {
+        projectId, prompt: objective, isolation: 'worktree',
+        agents: [{
+          role: 'lead', provider, model: leadModel, helpers: 9, autonomy: DEFAULT_AUTONOMY,
+          helperRoles: workerRoles.map((id) => ({
+            id,
+            model: id === 'reviewer' ? leadModel : workerModel,
+            autonomy: id === 'reviewer' ? {
+              ...DEFAULT_AUTONOMY, mode: 'plan', disallowedTools: codex ? [] : WRITE_TOOLS,
+            } : DEFAULT_AUTONOMY,
+            systemPrompt: rolePrompt(id),
+          })),
+        }],
+      });
+      check(`${provider}: the named-role launch is accepted`, launched.status === 201, launched.body.detail);
+      const lead = launched.body.agents[0]!.id;
+      const job = launched.body.job;
+      const claudeTurns = new Map<FakeRun, PipelineTurn>();
+      const current = (id: string): PipelineTurn | undefined => {
+        if (codex) return codexTurns.get(id);
+        const run = runs.findLast((r) => {
+          const server = r.options.mcpServers?.['conductor'];
+          return server?.type === 'http' && server.url.endsWith(`/${id}`) && !!r.prompts.length;
+        });
+        if (!run) return undefined;
+        const found = claudeTurns.get(run);
+        if (found) return found;
+        let asked: Promise<{ updatedInput?: { answers?: Record<string, string> } }> | undefined;
+        const driver: PipelineTurn = {
+          prompt: run.prompts[0]!,
+          model: run.options.model,
+          cwd: run.options.cwd,
+          readOnly: WRITE_TOOLS.every((tool) => run.options.disallowedTools?.includes(tool)),
+          persona: (run.options.systemPrompt as { append?: string })?.append,
+          say: (text) => eventLog().emit({ projectId, jobId: job.id, agentId: id }, { kind: 'text', text }),
+          finish: (status) => run.finish(!status, !!status),
+          ask() {
+            asked = run.options.canUseTool?.('AskUserQuestion', {
+              questions: [{ question: ownerQuestion, header: 'Coverage', options }],
+            }, { signal, toolUseID: 'tu_adaptive_question', suggestions: [] } as never) as typeof asked;
+          },
+          answer: async () => (await asked)?.updatedInput?.answers?.[ownerQuestion] === 'Worldwide',
+        };
+        claudeTurns.set(run, driver);
+        return driver;
+      };
+      const next = async (id: string, previous?: PipelineTurn): Promise<PipelineTurn> => {
+        if (!await until(() => !!current(id) && current(id) !== previous)) throw new Error(`No new ${provider} turn for ${id}`);
+        return current(id)!;
+      };
+      const mcp = (method: string, params: Json = {}) =>
+        send<{ result: { tools?: { name: string; inputSchema: { properties: { role: { enum: string[] } } } }[]; isError?: boolean } }>(
+          'POST', `/mcp/agents/${lead}`, { jsonrpc: '2.0', id: 1, method, params },
+        );
+      let head = await next(lead);
+      const schema = (await mcp('tools/list')).body.result.tools?.find((t) => t.name === 'start_helper');
+      const dispatch = (role: string, task: string) => mcp('tools/call', { name: 'start_helper', arguments: { role, task, name: 'legend' } });
+      check(`${provider}: the lead uses its model and sees the objective and ordered role list`,
+        head.model === leadModel && head.prompt.includes(objective) &&
+        schema?.inputSchema.properties.role.enum.join() === workerRoles.join());
+      check(`${provider}: unlisted roles are refused`, !!(await dispatch('auditor', 'Approve the legend.')).body.result.isError);
+      head.ask();
+      await until(() => openRequestsForAgent(db, lead).length === 1);
+      const decision = (await snapshot()).pending.filter((r) => r.agentId === lead);
+      check(`${provider}: exactly one owner decision is pending`, decision.length === 1 && decision[0]?.kind === 'question');
+      await send('POST', `/api/requests/${decision[0]!.requestId}/decide`, {
+        decision: { type: 'answer', answers: { [ownerQuestion]: 'Worldwide' } },
+      });
+      check(`${provider}: the answer returns to the same lead and clears the card`,
+        await head.answer() && !(await snapshot()).pending.some((r) => r.agentId === lead));
+
+      const steps = [
+        { role: 'developer', task: 'Plan: preserve worldwide coverage and add legend.ts. Acceptance: legend test passes.', result: 'Added legend.ts, initial diff 1.' },
+        { role: 'validator', task: 'Validate diff 1 in legend.ts. Run pnpm test legend.', result: 'pnpm test legend fails: empty label in the polar region.', status: 'failed' as const },
+        { role: 'developer', task: 'Fix legend.ts: pnpm test legend fails with an empty polar label. Keep worldwide coverage.', result: 'Diff 2 adds the missing polar label.' },
+        { role: 'validator', task: 'Check diff 2. Re-run pnpm test legend, including the polar label regression.', result: 'pnpm test legend passes on diff 2.' },
+        { role: 'reviewer', task: 'Review validated diff 2 in legend.ts. pnpm test legend passed. Check worldwide coverage.', result: 'Reviewed diff 2. No outstanding issues.' },
+      ];
+      for (const step of steps) {
+        const started = await dispatch(step.role, step.task);
+        if (started.body.result.isError) throw new Error(`Could not start ${provider} ${step.role}`);
+        const helper = helpersOf(db, lead).at(-1)!;
+        head.finish();
+        const worker = await next(helper.id);
+        check(`${provider}: ${helper.role} gets its model, permissions, persona, worktree and self-contained brief`,
+          worker.model === (step.role === 'reviewer' ? leadModel : workerModel) && worker.cwd === job.worktreePath &&
+          worker.readOnly === (step.role === 'reviewer') && String(worker.persona).includes(rolePrompt(step.role)) &&
+          worker.prompt.includes(objective) && worker.prompt.includes(step.task));
+        worker.say(step.result);
+        worker.finish(codex && step.status ? 'interrupted' : step.status);
+        head = await next(lead, head);
+        check(`${provider}: the lead receives ${helper.role}'s outcome before choosing another step`,
+          head.prompt.includes(step.result) && (!step.status || head.prompt.includes('failed, so it may not have finished')));
+      }
+      head.finish();
+      check(`${provider}: the lead completes after review`, await until(() => getAgent(db, lead)?.status === 'done'));
+    }
+  } finally {
+    codexRuntime.client = originalCodexClient;
+  }
 
   await app.close();
   rmSync(ROOT, { recursive: true, force: true });
