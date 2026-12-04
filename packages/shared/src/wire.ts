@@ -1005,8 +1005,9 @@ export const STATUS_ALERT_KINDS: readonly AlertKind[] = [
   'action_ready', 'action_stalled', 'turn_complete', 'turn_unresolved',
 ];
 
-export function alertIsStatus(alert: Pick<Alert, 'kind'> & Partial<Pick<Alert, 'cause' | 'gaveUp'>>): boolean {
+export function alertIsStatus(alert: Pick<Alert, 'kind'> & Partial<Pick<Alert, 'cause' | 'gaveUp' | 'confirmationPending'>>): boolean {
   return STATUS_ALERT_KINDS.includes(alert.kind) ||
+    (alert.kind === 'turn_manual' && alert.confirmationPending === true) ||
     (alert.kind === 'connection' && alert.cause !== undefined && alert.cause !== 'auth' && !alert.gaveUp);
 }
 
@@ -1020,6 +1021,8 @@ export function alertIsStatus(alert: Pick<Alert, 'kind'> & Partial<Pick<Alert, '
  */
 export interface Alert {
   turnId?: string;
+  confirmationPending?: boolean;
+  confirmationError?: string;
   /** Stable for one occurrence. The same agent failing again gets a new id. */
   id: string;
   kind: AlertKind;

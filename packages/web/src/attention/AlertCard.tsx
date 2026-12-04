@@ -168,7 +168,7 @@ export function AlertCard({ alert, agents, projects, focused, onAgentScreen = fa
         openBranches(a.projectId);
         return;
       case 'complete_step':
-        void cmd.run('Confirming the step', () => completeStep(a.alertId), SENT);
+        void cmd.run('Confirming the step', () => completeStep(a.alertId));
         return;
       case 'dismiss':
         void cmd.run('Dismissing', () => dismissAlert(alert.id));
@@ -310,17 +310,23 @@ export function AlertCard({ alert, agents, projects, focused, onAgentScreen = fa
           <Kv k="this month" v={`${monthWord(alert.spent, alert.unit)} of ${monthWord(alert.budget, alert.unit)}`} tone="var(--fail)" />
         )}
 
+        {alert.confirmationPending && <div className="atn-note" role="status">Confirmation queued. It will be sent when the agent can receive it.</div>}
+        {alert.confirmationError && <div className="atn-note" role="alert">{alert.confirmationError}</div>}
         <div className="atn-actions">
           {actions.map((a, i) => (
             <button
               key={`${a.id}-${i}`}
               type="button"
               className={`atn-btn${i === 0 && isFix(a) ? ' primary' : a.id === 'dismiss' ? ' ghost' : ''}`}
-              disabled={cmd.busy}
+              disabled={cmd.busy || (a.id === 'complete_step' && alert.confirmationPending)}
               title={titleOf(a)}
               onClick={() => press(a)}
             >
-              {labelOf(a)}
+              {a.id === 'complete_step' && alert.confirmationPending
+                ? 'Confirmation queued'
+                : a.id === 'complete_step' && alert.confirmationError
+                  ? 'Retry confirmation'
+                  : labelOf(a)}
             </button>
           ))}
         </div>

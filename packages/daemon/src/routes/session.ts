@@ -1438,8 +1438,8 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
 
   app.post<{ Params: { id: string } }>('/api/alerts/:id/complete-step', async (req, reply) => {
     try {
-      await sup.completeManualStep(req.params.id);
-      return reply.code(204).send();
+      const delivery = await sup.completeManualStep(req.params.id);
+      return delivery === 'queued' ? reply.code(202).send({ delivery }) : reply.code(204).send();
     } catch (err) {
       return fail(reply, 409, 'could not confirm step', String(err));
     }

@@ -173,9 +173,12 @@ check('an automatic provider retry is an update, but failed retries and sign-in 
   alertIsStatus({ kind: 'connection', cause: 'unreachable' }) &&
   !alertIsStatus({ kind: 'connection', cause: 'auth' }) &&
   !alertIsStatus({ kind: 'connection', cause: 'unreachable', gaveUp: true }));
+check('a queued confirmation is an update until its delivery fails',
+  alertIsStatus({ kind: 'turn_manual', confirmationPending: true }) &&
+  !alertIsStatus({ kind: 'turn_manual', confirmationPending: false }));
 check('the counts, the tree, the Agent tabs and the desktop notices read only what needs you', [src('../shell/Navigator.tsx'), src('../agent/agent.tsx'), src('../attention/NeedsPanel.tsx'), src('../attention/always.tsx')].every((f) => /useNeedsAlerts\(\)/.test(f) && !/useAlerts\(\)/.test(f)));
 check('the top bar lights only for what needs you, and says "N updates" quietly', /const alerts = useNeedsAlerts\(\);\s*const updates = useStatusAlerts\(\);/.test(src('../shell/shell.tsx')) && /update\{updates\.length === 1 \? '' : 's'\}/.test(src('../shell/shell.tsx')));
-check('Needs You lists updates after, folded, with dismiss all', /<UpdatesSection [^>]*updates=\{updates\} card=\{card\} startOpen=\{showUpdates \|\| updates\.some\(\(a\) => a\.id === focusedAlertId\)\} \/>/.test(src('../attention/route.tsx')) && /dismiss all/.test(src('../attention/route.tsx')) && /Promise\.allSettled\(updates\.map\(\(a\) => dismissAlert\(a\.id\)\)\)/.test(src('../attention/route.tsx')));
+check('Needs You lists updates after, folded, with dismiss all', /<UpdatesSection [^>]*updates=\{updates\} card=\{card\} startOpen=\{showUpdates \|\| updates\.some\(\(a\) => a\.id === focusedAlertId\)\} \/>/.test(src('../attention/route.tsx')) && /dismiss all/.test(src('../attention/route.tsx')) && /Promise\.allSettled\(dismissible\.map\(\(a\) => dismissAlert\(a\.id\)\)\)/.test(src('../attention/route.tsx')));
 
 console.log('\n14 · the description box grows its box');
 const css = src('./actions.css');
