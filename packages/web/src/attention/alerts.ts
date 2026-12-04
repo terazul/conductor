@@ -206,7 +206,11 @@ export function alertActions(alert: Alert, agents: readonly Agent[]): AlertActio
     }
 
     case 'turn_manual':
-      return [{ id: 'complete_step', alertId: alert.id }, ...open];
+      return [
+        { id: 'complete_step', alertId: alert.id },
+        ...open,
+        ...(alert.confirmationError && !alert.confirmationPending ? [dismiss] : []),
+      ];
 
     case 'turn_complete':
     case 'turn_unresolved':

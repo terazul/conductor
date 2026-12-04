@@ -63,7 +63,7 @@ import { onOutageChanged, outages } from './outage.js';
 import { costMonth, costToday, dueNotes, getAgent, getJob, heldHandoffs, listAgents, listProjects, localDay, localMonth, projectSpend, providerSpend } from './store.js';
 import { DAILY_KEY, MONTHLY_KEY, dailyBudget, monthlyBudget, onCostChanged, providerBudgets, startDayWatch } from '../daily.js';
 import { onSettingsChanged } from '../settings.js';
-import { turnOutcomeAlerts } from './turn-outcome.js';
+import { clearTurnOutcome, turnOutcomeAlerts } from './turn-outcome.js';
 import { finishAlerts, onFinishesChanged } from './finish.js';
 
 /** Causes a person has to fix: the network or the login is broken, not busy. */
@@ -326,7 +326,13 @@ export class Alerts {
   /** False when there is no such open alert. */
   dismiss(id: string): boolean {
     const alert = this.list().find((a) => a.id === id);
-    if (!alert || alert.kind === 'turn_manual' || alert.kind === 'action_blocked') return false;
+    if (!alert || alert.kind === 'action_blocked') return false;
+    if (alert.kind === 'turn_manual') {
+      if (!alert.confirmationError || alert.confirmationPending) return false;
+      clearTurnOutcome(this.#db, id);
+      this.refresh();
+      return true;
+    }
     const ids = [id];
     // An outage that gave up is standing in for its agents' failures, which come back
     // once the daemon restarts and forgets the outage. Put away together.

@@ -455,6 +455,23 @@ async function main(): Promise<void> {
     (await snapshot()).alerts.some((a) => a.kind === 'turn_complete' && a.detail === 'Staging deployment succeeded.') &&
     !(await snapshot()).alerts.some((a) => a.id === card!.id));
 
+  const unavailableAt = runs.length;
+  await send('POST', `/api/agents/${manual}/message`, { text: 'Check a second manual step.' });
+  await until(() => runs.length === unavailableAt + 1);
+  callTool(manual, 'turn_outcome', { status: 'waiting_for_user_action', detail: 'Verify the staging checklist.' });
+  runs[unavailableAt]!.finish(false);
+  await until(() => getAgent(db, manual)?.status === 'blocked');
+  const orphaned = (await snapshot()).alerts.find((a) => a.kind === 'turn_manual' && a.agentIds.includes(manual))!;
+  db.prepare('UPDATE agents SET sdk_session_id = NULL WHERE id = ?').run(manual);
+  const unavailable = await send('POST', `/api/alerts/${orphaned.id}/complete-step`);
+  check('an unavailable originating session leaves the delivery error on the alert',
+    unavailable.status === 409 && (await snapshot()).alerts.some((a) =>
+      a.id === orphaned.id && a.confirmationError?.includes('unavailable')));
+  check('after failed delivery the user can dismiss without sending a confirmation',
+    (await send('POST', `/api/alerts/${orphaned.id}/dismiss`)).status === 204 &&
+    !(await snapshot()).alerts.some((a) => a.id === orphaned.id) && runs.length === unavailableAt + 1 &&
+    getAgent(db, manual)?.status === 'blocked');
+
   const questioner = 'agt_turn_question';
   agent(questioner, { sdkSessionId: 'session_turn_question' });
   const startQuestion = runs.length;

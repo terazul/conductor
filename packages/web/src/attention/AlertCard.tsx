@@ -319,10 +319,14 @@ export function AlertCard({ alert, agents, projects, focused, onAgentScreen = fa
               type="button"
               className={`atn-btn${i === 0 && isFix(a) ? ' primary' : a.id === 'dismiss' ? ' ghost' : ''}`}
               disabled={cmd.busy || (a.id === 'complete_step' && alert.confirmationPending)}
-              title={titleOf(a)}
+              title={a.id === 'dismiss' && alert.kind === 'turn_manual'
+                ? 'Close this alert without notifying the agent'
+                : titleOf(a)}
               onClick={() => press(a)}
             >
-              {a.id === 'complete_step' && alert.confirmationPending
+              {a.id === 'dismiss' && alert.kind === 'turn_manual'
+                ? 'Dismiss without sending'
+                : a.id === 'complete_step' && alert.confirmationPending
                 ? 'Confirmation queued'
                 : a.id === 'complete_step' && alert.confirmationError
                   ? 'Retry confirmation'
