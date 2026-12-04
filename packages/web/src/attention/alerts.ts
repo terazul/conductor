@@ -58,6 +58,7 @@ export type AlertAction =
   | { id: 'note_done'; projectId: string; noteId: string }
   | { id: 'project'; projectId: string }
   | { id: 'dismiss' }
+  | { id: 'complete_step'; alertId: string }
   /**
    * An agent that stopped with an Action still Active (Amendment 230): tell it to carry on with it,
    * or put it on hold and tell it to go on to its next.
@@ -204,6 +205,13 @@ export function alertActions(alert: Alert, agents: readonly Agent[]): AlertActio
       ];
     }
 
+    case 'turn_manual':
+      return [{ id: 'complete_step', alertId: alert.id }, ...open];
+
+    case 'turn_complete':
+    case 'turn_unresolved':
+      return [...open, dismiss];
+
     case 'action_ready':
       if (!first || alert.actionNumber === undefined || !alert.actionItemId || !alert.projectId) return [...open, dismiss];
       return [{ id: 'action_carry_on', projectId: alert.projectId, itemId: alert.actionItemId, number: alert.actionNumber, ready: true }, ...open, dismiss];
@@ -220,8 +228,8 @@ export function alertActions(alert: Alert, agents: readonly Agent[]): AlertActio
 
     case 'action_blocked':
       // Blocked, with what it needs on the card (Amendment 231). Taking it off hold tells its agent.
-      if (alert.actionNumber === undefined || !alert.actionItemId || !alert.projectId) return [...open, dismiss];
-      return [{ id: 'action_unhold', projectId: alert.projectId, itemId: alert.actionItemId, number: alert.actionNumber }, ...open, dismiss];
+      if (alert.actionNumber === undefined || !alert.actionItemId || !alert.projectId) return open;
+      return [{ id: 'action_unhold', projectId: alert.projectId, itemId: alert.actionItemId, number: alert.actionNumber }, ...open];
 
     case 'handoff_held':
       // The agent is done and the ones after it wait (Amendment 104). Handing off, with the
@@ -370,6 +378,7 @@ export function alertNotice(
   const project = alertProject(alert, projects);
   const within = (t: string) => (project ? `${project} · ${t}` : t);
   // Worded like a request's notification, "demo · builder needs you", with the why below.
+  if (alert.kind === 'turn_manual') return { title: within(`${head} needs you`), body: alert.detail ?? subject };
   if (alert.kind === 'budget' || alert.kind === 'failed' || alert.kind === 'blocked_dep' || alert.kind === 'handoff_held' || alert.kind === 'folder_gone' || alert.kind === 'action_stalled' || alert.kind === 'action_blocked') {
     return { title: within(`${head} needs you`), body: `${head} ${subject}` };
   }
@@ -457,6 +466,10 @@ export async function raiseAndContinue(agent: Pick<Agent, 'id' | 'status'>, to: 
 }
 
 /** Stored by the daemon, so it stays put away after a reload. */
+export function completeStep(alertId: string): Promise<unknown> {
+  return api(`/api/alerts/${encodeURIComponent(alertId)}/complete-step`, { method: 'POST', body: {} });
+}
+
 export function dismissAlert(alertId: string): Promise<unknown> {
   return api(`/api/alerts/${encodeURIComponent(alertId)}/dismiss`, { method: 'POST', body: {} });
 }

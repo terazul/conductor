@@ -490,6 +490,10 @@ export function alertTitle(alert: Alert, agents: readonly Agent[]): { head: stri
   const who = alert.agentIds.map((id) => agents.find((a) => a.id === id)?.role ?? id);
   const one = agents.find((a) => a.id === alert.agentIds[0]);
   switch (alert.kind) {
+    case 'turn_manual':
+    case 'turn_unresolved':
+    case 'turn_complete':
+      return { head: one?.name || who[0] || 'Agent', subject: '' };
     case 'connection': {
       // A provider's outage (Amendment 192): its line, then who waits.
       if (isOutage(alert)) return { head: outageLine(alert), subject: who.join(' · ') };
@@ -578,6 +582,12 @@ export function alertTitle(alert: Alert, agents: readonly Agent[]): { head: stri
 /** A word or two for where there is no room for the sentence: the top bar. */
 export function alertWord(alert: Pick<Alert, 'kind' | 'cause' | 'gaveUp' | 'late' | 'waiting' | 'provider'>): string {
   switch (alert.kind) {
+    case 'turn_manual':
+      return 'waiting for a user action';
+    case 'turn_unresolved':
+      return 'outcome unresolved';
+    case 'turn_complete':
+      return 'complete';
     case 'failed':
       return 'failed';
     case 'budget':

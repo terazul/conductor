@@ -48,6 +48,8 @@ export const ACTION_DELETE = 'action_delete';
 export const ACTION_GROUP_DELETE = 'action_group_delete';
 const ACTION_TOOLS = new Set([ACTIONS_LIST, ACTION_ADD, ACTION_UPDATE, ACTION_NEXT, ACTION_CLOSE, ACTION_BLOCKED, ACTION_DELETE, ACTION_GROUP_DELETE]);
 
+const TURN_OUTCOME = 'turn_outcome';
+
 export const MCP_TOOLS = [
   {
     name: 'start_helper',
@@ -82,6 +84,38 @@ export const MCP_TOOLS = [
         summary: { type: 'string', description: 'What the next agents need from your work, said in full.' },
       },
       required: ['summary'],
+    },
+  },
+  {
+    name: TURN_OUTCOME,
+    description: 'Report the outcome of this turn before ending it. Use actual permission tools for approval.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        status: { enum: ['complete', 'waiting_for_answer', 'waiting_for_approval', 'waiting_for_user_action'] },
+        detail: { type: 'string', description: 'The exact question, manual step, or completed milestone. Omit for optional offers.' },
+        action_number: { type: 'number', description: 'The Action you are handling, if any.' },
+        questions: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              question: { type: 'string' },
+              options: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: { label: { type: 'string' }, description: { type: 'string' } },
+                  required: ['label'],
+                },
+              },
+            },
+            required: ['question'],
+          },
+          description: 'The required decision and its choices, when known.',
+        },
+      },
+      required: ['status'],
     },
   },
   {
@@ -234,7 +268,7 @@ export interface McpTool {
 export function startHelperWithRoles(roles: readonly ToolRole[]): McpTool {
   const ids = roles.map((r) => r.id);
   const listed = roles
-    .map((r) => `${r.id}${r.tier || r.reads ? ` (${[r.tier ? `on ${r.tier}` : '', r.reads ? 'reads only' : ''].filter(Boolean).join(', ')})` : ''}`)
+    .map((r) => `${r.id}${r.tier || r.model || r.reads ? ` (${[r.tier || r.model ? `on ${r.tier ?? r.model}` : '', r.reads ? 'reads only' : ''].filter(Boolean).join(', ')})` : ''}`)
     .join(', ');
   return {
     name: 'start_helper',
@@ -247,12 +281,14 @@ export function startHelperWithRoles(roles: readonly ToolRole[]): McpTool {
       type: 'object',
       properties: {
         role: { type: 'string', enum: ids, description: `Which role does this step: ${ids.join(', ')}.` },
-        task: { type: 'string', description: 'The brief for this step, said in full: what to do, which files, what done looks like, what the earlier steps found.' },
-        tier: {
-          type: 'string',
-          enum: ['opus', 'sonnet', 'haiku'],
-          description: 'A cheaper model than the one listed for the role, for an easy step. Optional; a dearer one than listed is refused.',
-        },
+        task: { type: 'string', description: 'The brief for this step, said in full: what to do, which files, acceptance criteria, relevant decisions and files or diff, test results, and outstanding issues.' },
+        ...(roles.some((r) => r.tier) ? {
+          tier: {
+            type: 'string',
+            enum: ['opus', 'sonnet', 'haiku'],
+            description: 'A cheaper model than the one listed for the role, for an easy step. Optional; a dearer one than listed is refused.',
+          },
+        } : {}),
         name: {
           type: 'string',
           description: `A short name for this piece of work, like "api" or "tests": its lane. A new name is new work; the same name again is a send-back, at most ${SEND_BACKS_MAX} times. Optional.`,
@@ -267,7 +303,7 @@ export function startHelperWithRoles(roles: readonly ToolRole[]): McpTool {
 export function toolsFor(access: ToolAccess): McpTool[] {
   const roles = access.roles ?? [];
   return MCP_TOOLS.filter((t) =>
-    t.name === HAND_OFF ? access.handOff === true : ACTION_TOOLS.has(t.name) ? access.actions === true : (access.helperCap ?? 0) > 0,
+    t.name === TURN_OUTCOME ? access.actions === true : t.name === HAND_OFF ? access.handOff === true : ACTION_TOOLS.has(t.name) ? access.actions === true : (access.helperCap ?? 0) > 0,
   ).map((t) =>
     t.name === 'start_helper' && roles.length > 0 ? startHelperWithRoles(roles) : t,
   );
@@ -277,6 +313,7 @@ const text = (t: string, isError = false) => ({ content: [{ type: 'text', text: 
 
 export function callTool(agentId: string, name: string, args: Record<string, unknown>) {
   try {
+    if (name === TURN_OUTCOME) return text(supervisor().reportTurnOutcome(agentId, args));
     if (name === 'start_helper') {
       const task = typeof args['task'] === 'string' ? args['task'] : '';
       const nm = typeof args['name'] === 'string' ? args['name'] : undefined;

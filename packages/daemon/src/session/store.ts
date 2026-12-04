@@ -1278,6 +1278,8 @@ export function agentsThatSpentOn(db: Db, day: string): string[] {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface RequestRecord {
+  turnId?: string;
+  actionNumber?: number;
   id: string;
   agentId: string;
   jobId: string;
@@ -1299,6 +1301,8 @@ export interface RequestRecord {
 }
 
 interface RequestRow {
+  turn_id: string | null;
+  action_number: number | null;
   id: string;
   agent_id: string;
   job_id: string;
@@ -1321,6 +1325,8 @@ interface RequestRow {
 
 function toRequest(r: RequestRow): RequestRecord {
   return {
+    turnId: r.turn_id ?? undefined,
+    actionNumber: r.action_number ?? undefined,
     id: r.id,
     agentId: r.agent_id,
     jobId: r.job_id,
@@ -1348,8 +1354,8 @@ export function insertRequest(db: Db, r: Omit<RequestRecord, 'resolvedAt' | 'dec
   db.prepare(
     `INSERT INTO requests (id, agent_id, job_id, project_id, kind, block_mode, tool_name,
                            tool_use_id, input, label, matched_rule, cwd, suggestions,
-                           reversible, questions, created_at, resolved_at, decision)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`,
+                           reversible, questions, created_at, turn_id, action_number, resolved_at, decision)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`,
   ).run(
     r.id,
     r.agentId,
@@ -1367,6 +1373,8 @@ export function insertRequest(db: Db, r: Omit<RequestRecord, 'resolvedAt' | 'dec
     r.reversible ? JSON.stringify(r.reversible) : null,
     r.questions ? JSON.stringify(r.questions) : null,
     r.createdAt,
+    r.turnId ?? null,
+    r.actionNumber ?? null,
   );
 }
 
@@ -1416,6 +1424,8 @@ export function pendingRequests(db: Db): PendingRequest[] {
     const project = getProject(db, r.projectId);
     out.push({
       requestId: r.id,
+      turnId: r.turnId,
+      actionNumber: r.actionNumber,
       projectId: r.projectId,
       jobId: r.jobId,
       agentId: r.agentId,

@@ -11,6 +11,8 @@
  * 12 Oct: a background Agent call ran in the foreground and its answer came back as the result.
  */
 
+import { TURN_OUTCOME_INSTRUCTIONS } from './turn-outcome.js';
+import { fakeClaudeOutcome } from './verify-turn-fixture.js';
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -86,6 +88,7 @@ function fakeQuery({ prompt, options }: { prompt: string | AsyncIterable<SDKUser
   async function* messages(): AsyncGenerator<unknown> {
     yield { type: 'system', subtype: 'init', session_id: sessionId };
     if (!done) await new Promise<void>((r) => (wake = r));
+    fakeClaudeOutcome(options);
     yield { type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0, usage: { input_tokens: 1, output_tokens: 1 }, session_id: sessionId };
   }
   return Object.assign(messages(), { interrupt: async () => run.finish(), setModel: async () => undefined }) as unknown as Query;
@@ -146,7 +149,7 @@ async function main(): Promise<void> {
   check('the agent launches', await until(() => runs.length === 1), String(runs.length));
   const run = runs[0]!;
   const sp = run.options.systemPrompt as { type?: string; append?: string } | undefined;
-  check('its system prompt carries the turn-end line and the message line, appended to Claude Code\'s own', sp?.type === 'preset' && sp.append === CONDUCTOR_LINES, JSON.stringify(sp));
+  check('its system prompt carries the turn-end line and the message line, appended to Claude Code\'s own', sp?.type === 'preset' && sp.append === `${CONDUCTOR_LINES}\n\n${TURN_OUTCOME_INSTRUCTIONS}`, JSON.stringify(sp));
 
   const a = out(await preToolUse(run, 'Agent', { description: 'd', prompt: 'build lane C', subagent_type: 'general-purpose', run_in_background: true }, 'tu_1'));
   const ai = a['updatedInput'] as Record<string, unknown> | undefined;

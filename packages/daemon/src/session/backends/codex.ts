@@ -1,4 +1,5 @@
 /** Run Conductor agents on Codex using the daemon user's ChatGPT subscription. */
+import { TURN_OUTCOME_INSTRUCTIONS } from '../turn-outcome.js';
 import { randomUUID } from 'node:crypto';
 import type { Autonomy, CodexUsageResponse, CodexUsageWindow, EventPayload, PermissionSuggestion } from '@conductor/shared';
 import { DEFAULT_PORT } from '@conductor/shared';
@@ -198,6 +199,7 @@ export class CodexBackend implements AgentBackend {
       }
       const instructions = [
         scope.systemPrompt,
+        scope.actions && TURN_OUTCOME_INSTRUCTIONS,
         github ? 'Use the conductor_github tools for GitHub operations. The tools act on this job’s repository with its configured credentials.' : null,
       ].filter(Boolean).join('\n\n');
       const config = {
@@ -258,6 +260,7 @@ export class CodexBackend implements AgentBackend {
       });
       this.#turnId ??= string(object(started.turn).id) || null;
       if (!this.#turnId) throw new Error('Codex returned no turn ID.');
+      opts.onPromptAccepted?.();
       if (this.#stopping) await this.#interruptTurn();
       const result = await ended;
       if (this.#stopping) return this.#aborted(outcome);

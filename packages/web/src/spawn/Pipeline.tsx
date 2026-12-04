@@ -8,14 +8,16 @@
  * are `orchestrated.ts`'s, pure, and checked by spawn/verify.ts.
  */
 
-import type { Autonomy, ModelCatalog, ModelTier } from '@conductor/shared';
+import type { Autonomy, ModelCatalog, ModelTier, ProviderModelList } from '@conductor/shared';
 import { PIPELINE_ROLES_MAX } from '@conductor/shared';
 import { Fragment } from 'react';
 import type { PillState } from './autonomy.js';
 import { personaFor, type Persona } from './personas.js';
 import { isReadOnlyRole, rowOverrides } from './presets.js';
 import {
+  CODEX_PIPELINE_WORKER,
   helperChoices,
+  moveListedRole,
   offeredRoles,
   orchestrates,
   sendBackWords,
@@ -37,6 +39,7 @@ export function Pipeline({
   tiers,
   claude,
   model,
+  codexCatalog,
   onChange,
   helpers,
   onHelpers,
@@ -53,6 +56,7 @@ export function Pipeline({
   claude: boolean;
   /** The one model every role runs on, off Claude. */
   model: string;
+  codexCatalog?: ProviderModelList['models'];
   onChange: (next: ListedRole[]) => void;
   /** The helpers it may start in all, as this launch sends them (`helpersInAll`), and the place to choose (Amendment 151). */
   helpers: number;
@@ -122,7 +126,7 @@ export function Pipeline({
               {note}
             </div>
           ))}
-          {listed.map((l) => {
+          {listed.map((l, i) => {
             const persona = personaFor(personas, l.id);
             const reads = isReadOnlyRole(l.id) || persona?.tools.write === false;
             // As `helperRolesFor` builds the role: its persona is the one of its id.
@@ -162,13 +166,30 @@ export function Pipeline({
                       {TIERS.map((t) => (
                         <option key={t} value={t}>
                           {t}
-                          {tiers[t] ? '' : ' · not served'}
+                          {tiers[t] ? ` · ${tiers[t]}` : ' · not served'}
                         </option>
                       ))}
+                    </select>
+                  ) : codexCatalog ? (
+                    <select
+                      className="ui-select sp-pipe-tier"
+                      value={l.codexModel ?? ''}
+                      aria-label={`Model for helper ${l.id}`}
+                      onChange={(e) => onChange(listed.map((role) => role.id === l.id ? { ...role, codexModel: e.target.value || undefined } : role))}
+                    >
+                      <option value="">Default · {CODEX_PIPELINE_WORKER}</option>
+                      {l.codexModel && !codexCatalog.some((m) => m.id === l.codexModel) && (
+                        <option value={l.codexModel}>{l.codexModel} · not listed</option>
+                      )}
+                      {codexCatalog.map((m) => <option key={m.id} value={m.id}>{m.id}</option>)}
                     </select>
                   ) : (
                     <span className="sp-pipe-model">{model || 'pick a model above'}</span>
                   )}
+                  <span>
+                    <button type="button" className="sp-ghost" aria-label={`Move ${l.id} up`} disabled={i === 0} onClick={() => onChange(moveListedRole(listed, i, i - 1))}>↑</button>
+                    <button type="button" className="sp-ghost" aria-label={`Move ${l.id} down`} disabled={i === listed.length - 1} onClick={() => onChange(moveListedRole(listed, i, i + 1))}>↓</button>
+                  </span>
                   <button
                     type="button"
                     className="sp-ghost sp-pipe-x"

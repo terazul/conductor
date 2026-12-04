@@ -449,8 +449,7 @@ counts only the agents it still has.
 
 **An orchestrated pipeline.** The other presets fix the order before you launch and have each
 agent judge its own work and hand it on (`hand_off`). **orchestrated pipeline** is the other
-kind: one agent, the **orchestrator** (the architect persona, on opus), decides the order while
-it runs and judges every step. Pick it beside the fixed ones, and keep the fixed ones for work
+kind: one agent, the **orchestrator** (the architect persona), judges each result and decides which listed role runs next. Pick it beside the fixed ones, and keep the fixed ones for work
 whose steps you already know.
 
 - **The roles it may start are listed under its row before you launch.** Unless you change
@@ -460,23 +459,27 @@ whose steps you already know.
   **+ add a role…**. A persona whose model is an exact id rather than a tier (set in
   Settings → Personas) is listed on that id: the picker shows it above the tiers, and its helpers
   run on it. Pick a tier to change that for this launch; pick the id to go back to it. The tier
-  under an exact id is sonnet, which only sets how far down the orchestrator may ask. Off Claude
-  every role still runs on the launch's one model. It can start those roles and no others. The list is for this launch only;
+  under an exact id is sonnet, which sets how far down the orchestrator may ask on Claude.
+  On **ChatGPT (Codex)** the lead defaults to **gpt-6.2-astra** and each worker to **gpt-6.2-sol**.
+  Pick a different model for any role from the Codex catalog. The **↑** and **↓** controls set the
+  starting order the lead sees. The lead may revisit a listed role after a failed check.
+  It can start only the roles in the list. The list is for this launch only;
   choosing the preset again puts the default back. A Custom setup's row can orchestrate too
   (tick **orchestrates**): the same list goes under that row, and a saved setup keeps it.
 - **How it works.** It plans the steps, then starts one role at a time with `start_helper`,
-  giving it a `role` and a `task` it writes in full: a helper is told the job instruction and that
-  task and sees the folder, but not the orchestrator's conversation. It ends its turn and waits,
+  giving it a `role` and a `task` it writes in full. Each helper starts in the job's folder and receives
+  the original job instruction and the brief. The brief includes acceptance criteria, earlier decisions,
+  relevant files or diff, test commands and results, and outstanding issues. It ends its turn and waits,
   **queued**, giving its slot back. When the helper has ended it is woken with that helper's
   **whole conversation**: what it was told, what it said, and a line for each tool it called
   (the same text, within the same share of the window, as for an agent in a stack). It reads
-  it before it decides whether the step is ready, and then writes the next brief. A step that
-  stopped is not a step that is ready.
+  it before it decides whether the step is ready, and then writes the next brief. A failed, stopped or
+  interrupted step goes back for correction or an owner decision in **Needs You**.
 - **Each helper runs as its role.** It has that persona's system prompt (what the built-in roles
   are told, above) and skills as Settings has them when it starts, its role's tools and model, and its lane is named for the role and the work's
   name (`developer-api`, `reviewer`, …), under the orchestrator's. A reading role (reviewer,
   debugger, analyst, auditor) stays read-only: the write tools are denied outright, whatever the pills
-  say. The orchestrator may
+  say. Codex uses its read-only sandbox for those roles. The Claude orchestrator may
   ask for a **cheaper tier** than the one listed for a step that is easy (`tier` on
   `start_helper`); a dearer one than you chose is refused.
 - **Each piece of work has a name.** The orchestrator gives each new piece of work its own
@@ -931,7 +934,14 @@ options is what you want (`o` picks it). `⎋` on a question clears your choices
 
 ### Alerts
 
-Not every alert needs you. A job merged by its **when done:** steps (even one that stopped at a later step, like push), a job finished and offered to merge, and the budget warnings are **status**: they don't light the amber counts, don't raise a desktop notice, and the top bar only says **N updates** when nothing else waits. Needs you lists them last, under **Updates**, folded to one line; open it to read them, or **dismiss all**.
+**Needs You** holds open decisions, permission requests, and steps you need to do yourself.
+Use **Answer** for a decision, the normal approval controls for permissions, and **I've done this**
+after completing a manual step. The card stays open if the response cannot reach its agent.
+The badge counts open requests and alerts that require input.
+
+**Updates** holds completed milestones, merges, automatic retries, budget warnings, and turns
+whose outcome remains unresolved after one follow-up. Open it to review the cards or dismiss them.
+Optional offers stay in the conversation.
 
 Needs you also shows things that stopped without asking you anything. They're listed
 below the requests, one card each, and each card's first button is the one that fixes it:
@@ -942,7 +952,7 @@ below the requests, one card each, and each card's first button is the one that 
 | **Over its daily budget** | An agent, or its job, has spent more **today** than its daily budget and is still going. A warning only: nothing is paused or stopped, however far past it goes. The card says what it spent today and the budget. For a job, the card names the agents in it. | **+$10** or **+$25** (**+100k tokens** or **+500k tokens** on an engine that reports no dollars), which raise the daily budget and clear the warning, or open it, or dismiss it. Dismissing lasts until you raise the budget and it is passed again, or until midnight: a new day's warning is a new card. |
 | **Paused by its budget** | An agent a budget paused, or held for its job's budget, before budgets only warned. Nothing pauses for a budget now, so you only see this for an agent that was already paused then. | **continue**, which carries it on as it is, with no raise first, or open it. Nothing continues it by itself, at midnight or at any other time. |
 | **Model API** | The model API isn't answering: the network, your login, or an outage. | Nothing while Claude Code is still retrying. The alert clears itself once the model answers. If it gives up, **retry** wakes the agents it stopped. |
-| **Reconnecting** | The model couldn't be reached and Conductor is going to try again for you: *Reconnecting in 30 s (3 of 5)*. It appears from the first try, and chimes like any alert (see "When the model can't be reached", §7). | **retry now** tries at once. **stop retrying** gives up and the agent ends failed. Open the agent. It goes away by itself when the try starts. |
+| **Reconnecting** | The model couldn't be reached and Conductor is going to try again for you: *Reconnecting in 30 s (3 of 5)*. It appears in **Updates** from the first try (see "When the model can't be reached", §7). | **retry now** tries at once. **stop retrying** gives up and the agent ends failed. Open the agent. It goes away by itself when the try starts. |
 | **Claude down** (or **Copilot down**, **OpenRouter down**) | Agents whose short tries are spent are waiting for the model to come back: one card for the provider, however many wait, *can't reach the model since 14:02 — 6 agents waiting, next check 14:47*. When the API said when it would answer again (a usage limit's reset), the card says that too, and nothing is checked before then. The status bar says **⚠ Claude down** on every screen while it lasts (see "When the model stays down", §7). | **retry now** checks the model at once; if it answers, the agent that has waited longest goes. **stop waiting** gives up: every agent in it ends failed. Open the first agent. There is no dismiss: it goes away by itself once they are all running again. |
 | **Dev server down** | A dev server an agent started has stopped answering. | Open its preview, or dismiss. |
 | **Daily budget** | Today's spend reached the daily budget set in Settings. | A warning only: nothing is stopped. Change the budget in Settings. |

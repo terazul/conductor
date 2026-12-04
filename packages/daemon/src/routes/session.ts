@@ -281,8 +281,11 @@ function parseHelperRoles(owner: string, provider: ProviderId, raw: unknown): He
     } catch (err) {
       throw new Error(`${label}: ${(err as Error).message}`);
     }
-    const rope = readOnlyRefusal(id, autonomy);
+    const rope = readOnlyRefusal(id, autonomy, provider);
     if (rope) throw new Error(`${label}: ${rope}`);
+    if (provider === 'codex' && (tier != null || Object.keys(asRecord(e['tiers'])).length > 0)) {
+      throw new Error(`${label}: choose an exact Codex model with no tiers`);
+    }
     const tiers: Partial<Record<ModelTier, string>> = {};
     for (const [k, v] of Object.entries(asRecord(e['tiers']))) {
       if (!HELPER_TIERS.includes(k as ModelTier) || typeof v !== 'string' || !v.trim() || v.length > 200) {
@@ -357,9 +360,6 @@ function parseAgentSpec(entry: unknown): AgentSpec {
     autonomy = autonomyFor(provider, e['autonomy']);
     if (provider === 'codex' && isReadOnlyRole(role) && autonomy.mode !== 'plan') {
       throw new Error('Codex reading roles require read-only mode.');
-    }
-    if (provider === 'codex' && helperRoles.length > 0) {
-      throw new Error('Codex orchestrates with plain helpers, not listed roles. Choose helpers, and a model for them.');
     }
   } catch (err) {
     throw new Error(`agent ${role}: ${(err as Error).message}`);
@@ -1436,6 +1436,15 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
     return reply.code(204).send();
   });
 
+  app.post<{ Params: { id: string } }>('/api/alerts/:id/complete-step', async (req, reply) => {
+    try {
+      await sup.completeManualStep(req.params.id);
+      return reply.code(204).send();
+    } catch (err) {
+      return fail(reply, 409, 'could not confirm step', String(err));
+    }
+  });
+
   app.get('/api/requests', async (): Promise<{ pending: PendingRequest[] }> => ({
     pending: arbiter().pending(),
   }));
@@ -1467,7 +1476,7 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
       }
 
       try {
-        arbiter().decide(req.params.requestId, decision);
+        await arbiter().decide(req.params.requestId, decision);
         return reply.send({ ok: true });
       } catch (err) {
         return fail(reply, 409, 'could not apply decision', String(err));

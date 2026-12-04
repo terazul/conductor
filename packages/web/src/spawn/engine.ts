@@ -16,6 +16,7 @@
 
 import { WRITE_TOOLS, type AgentSpec, type Autonomy, type ProviderModelList } from '@conductor/shared';
 import { effortsFor, nearestEffort } from './autonomy.js';
+import { CODEX_PIPELINE_WORKER } from './orchestrated.js';
 import type { RoleModels } from './presets.js';
 import { CLAUDE, CODEX, offersMode, type Capabilities } from '../lib/providers.js';
 
@@ -25,6 +26,7 @@ export interface EngineLaunch {
   /** The default model for this launch. Claude resolves models in its own rows. */
   model: string;
   roleModels?: RoleModels;
+  helperRoleModels?: RoleModels;
   modelCatalog?: ProviderModelList['models'];
   /** Tokens per agent per day, input plus output, for an engine without dollars. Null is uncapped. */
   budgetTokens: number | null;
@@ -85,28 +87,31 @@ export function specsOn(specs: AgentSpec[], l: EngineLaunch): AgentSpec[] {
     const override = l.provider === CODEX ? l.roleModels?.[s.role]?.trim() : undefined;
     const model = override || l.model;
     const autonomy = autonomyOn(s.autonomy, l);
-    if (override && autonomy.effort) {
-      const offered = l.modelCatalog?.find((entry) => entry.id === model)?.efforts;
-      autonomy.effort = nearestEffort(autonomy.effort, effortsFor(offered));
-    }
+    if (override) matchEffort(autonomy, model, l.modelCatalog);
     return {
       ...s,
       model,
       ...(l.caps.helperTools && helpers ? { helpers } : {}),
       autonomy,
       provider: l.provider,
-      // An orchestrated stack's roles (Amendment 128) run on the launch's one model too, with no
-      // tiers to choose between; kept only where the helpers are.
-      // Codex has plain helpers only (Amendment 228): no listed roles.
-      ...(l.caps.helperTools && helpers && helperRoles && l.provider !== CODEX
-        ? { helperRoles: helperRoles.map(({ tier: _tier, tiers: _tiers, ...r }) => ({ ...r, model: l.model, autonomy: autonomyOn(r.autonomy, l) })) }
+      ...(l.caps.helperTools && helpers && helperRoles?.length
+        ? { helperRoles: helperRoles.map(({ tier: _tier, tiers: _tiers, ...r }) => {
+          const model = l.provider === CODEX ? l.helperRoleModels?.[r.id] || CODEX_PIPELINE_WORKER : l.model;
+          const autonomy = autonomyOn(r.autonomy, l);
+          if (l.provider === CODEX) matchEffort(autonomy, model, l.modelCatalog);
+          return { ...r, model, autonomy };
+        }) }
         : {}),
-      // Its helpers' own model, when it has helpers of no listed role and you chose another (Amendment 228).
-      ...(l.caps.helperTools && helpers && !(helperRoles?.length && l.provider !== CODEX) && l.helperModel?.trim() && l.helperModel.trim() !== model
+      // Generic helpers may use a separate model (Amendment 228).
+      ...(l.caps.helperTools && helpers && !helperRoles?.length && l.helperModel?.trim() && l.helperModel.trim() !== model
         ? { helperModel: l.helperModel.trim() }
         : {}),
     };
   });
+}
+
+function matchEffort(autonomy: Autonomy, model: string, catalog: EngineLaunch['modelCatalog']): void {
+  if (autonomy.effort) autonomy.effort = nearestEffort(autonomy.effort, effortsFor(catalog?.find((entry) => entry.id === model)?.efforts));
 }
 
 /** The job's dollar cap: the agents' caps summed, and none where they aren't in dollars. */

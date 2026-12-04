@@ -19,6 +19,8 @@ import { BUILT_IN_PERSONAS, personaFor, type Persona } from './personas.js';
 
 /** The preset's id. */
 export const ORCHESTRATED_ID = 'orchestrated';
+export const CODEX_PIPELINE_LEAD = 'gpt-6.2-astra';
+export const CODEX_PIPELINE_WORKER = 'gpt-6.2-sol';
 
 /**
  * One role as the plan lists it: its persona's id, and the tier its helpers run on. A persona
@@ -29,6 +31,7 @@ export interface ListedRole {
   id: string;
   tier: ModelTier;
   model?: string;
+  codexModel?: string;
 }
 
 const TIERS: readonly ModelTier[] = ['opus', 'sonnet', 'haiku'];
@@ -63,12 +66,24 @@ export function defaultListed(personas?: readonly Persona[]): ListedRole[] {
 
 /** The list with `id` moved to `tier`, and off any exact id; the same list when it isn't there. */
 export function withTier(list: readonly ListedRole[], id: string, tier: ModelTier): ListedRole[] {
-  return list.map((r) => (r.id === id ? { id: r.id, tier } : r));
+  return list.map((r) => {
+    if (r.id !== id) return r;
+    const { model: _previous, ...rest } = r;
+    return { ...rest, tier };
+  });
 }
 
 /** The list with `id` on the exact `model`, its tier kept (Amendment 155); the same list when it isn't there. */
 export function withModel(list: readonly ListedRole[], id: string, model: string): ListedRole[] {
   return list.map((r) => (r.id === id ? { ...r, model } : r));
+}
+
+export function moveListedRole(list: readonly ListedRole[], from: number, to: number): ListedRole[] {
+  const moved = [...list];
+  if (from < 0 || from >= moved.length || to < 0 || to >= moved.length || from === to) return moved;
+  const [role] = moved.splice(from, 1);
+  moved.splice(to, 0, role!);
+  return moved;
 }
 
 /** The list without `id`. */

@@ -63,6 +63,7 @@ import { onOutageChanged, outages } from './outage.js';
 import { costMonth, costToday, dueNotes, getAgent, getJob, heldHandoffs, listAgents, listProjects, localDay, localMonth, projectSpend, providerSpend } from './store.js';
 import { DAILY_KEY, MONTHLY_KEY, dailyBudget, monthlyBudget, onCostChanged, providerBudgets, startDayWatch } from '../daily.js';
 import { onSettingsChanged } from '../settings.js';
+import { turnOutcomeAlerts } from './turn-outcome.js';
 import { finishAlerts, onFinishesChanged } from './finish.js';
 
 /** Causes a person has to fix: the network or the login is broken, not busy. */
@@ -184,6 +185,7 @@ export class Alerts {
       ...this.#serversDown(),
       ...this.#folderGone(),
       ...finishAlerts(this.#db),
+      ...turnOutcomeAlerts(this.#db),
     ].sort((a, b) => a.since.localeCompare(b.since));
     return [...this.#daily(), ...this.#monthly(), ...this.#notesDue(), ...this.#outages(), ...this.#connection(now), ...this.#reconnecting(), ...derived].filter(
       (a) => !this.#dismissed(a.id),
@@ -324,7 +326,7 @@ export class Alerts {
   /** False when there is no such open alert. */
   dismiss(id: string): boolean {
     const alert = this.list().find((a) => a.id === id);
-    if (!alert) return false;
+    if (!alert || alert.kind === 'turn_manual' || alert.kind === 'action_blocked') return false;
     const ids = [id];
     // An outage that gave up is standing in for its agents' failures, which come back
     // once the daemon restarts and forgets the outage. Put away together.
@@ -800,15 +802,14 @@ export class Alerts {
   /**
    * Actions an agent said it is blocked on (Amendment 231, `action_blocked`): on hold with its reason, which
    * is the alert's detail. Derived from the item, so it clears when the item comes off hold (which clears
-   * the reason), is reopened, closed or deleted; its id carries when it was blocked, so a dismissal lasts
-   * until it is blocked again.
+   * the reason), is reopened, closed or deleted.
    */
   #blockedActions(): Alert[] {
-    let blocked: { id: string; number: number; name: string; project_id: string; agent_id: string | null; blocked_reason: string; updated_at: string; job_id: string | null }[];
+    let blocked: { id: string; number: number; name: string; project_id: string; agent_id: string | null; blocked_reason: string; blocked_turn_id: string | null; updated_at: string; job_id: string | null }[];
     try {
       blocked = this.#db
         .prepare(
-          `SELECT i.id, i.number, i.name, i.project_id, i.agent_id, i.blocked_reason, i.updated_at, a.job_id FROM action_items i
+          `SELECT i.id, i.number, i.name, i.project_id, i.agent_id, i.blocked_reason, i.blocked_turn_id, i.updated_at, a.job_id FROM action_items i
              LEFT JOIN agents a ON a.id = i.agent_id WHERE i.status = 'hold' AND i.blocked_reason IS NOT NULL ORDER BY i.number`,
         )
         .all() as typeof blocked;
@@ -827,6 +828,7 @@ export class Alerts {
       actionName: b.name,
       actionItemId: b.id,
       detail: b.blocked_reason,
+      turnId: b.blocked_turn_id ?? undefined,
     }));
   }
 

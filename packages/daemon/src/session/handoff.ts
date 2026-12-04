@@ -587,6 +587,7 @@ export function wakeMessage(text: string): string {
 export interface ListedRole {
   id: string;
   tier?: string;
+  model?: string;
   /** A reading role: the helper cannot change files. */
   reads?: boolean;
 }
@@ -601,17 +602,18 @@ export interface ListedRole {
  */
 export function pipelineSection(role: string, cap: number, roles: readonly ListedRole[], sendBacks = 2): string {
   const named = roles
-    .map((r) => `${r.id}${r.tier || r.reads ? ` (${[r.tier ? `on ${r.tier}` : '', r.reads ? 'reads only' : ''].filter(Boolean).join(', ')})` : ''}`)
+    .map((r) => `${r.id}${r.tier || r.model || r.reads ? ` (${[r.tier || r.model ? `on ${r.tier ?? r.model}` : '', r.reads ? 'reads only' : ''].filter(Boolean).join(', ')})` : ''}`)
     .join(', ');
   return [
     `You orchestrate this ${role} pipeline. You do not do its steps yourself: you start one agent for each, with the ` +
       '`start_helper` tool, one at a time and in order. Each works in this same folder, with the instructions, tools and ' +
       `model of its role. You may start these roles and no others: ${named}. Say which with \`role\`; ` +
-      'a `tier` asks for a cheaper model than the one listed, and is worth it only for an easy step.',
+      'Follow the listed order as your starting plan and revisit a role when a check fails. ' +
+      (roles.some((r) => r.tier) ? 'A `tier` asks for a cheaper model than the one listed.' : 'Each role uses its listed model.'),
     '1. Plan the steps from the job instruction, then start the first. A helper is told the job instruction and the ' +
       '`task` you give it, and sees the folder. It does not see this conversation or what the other helpers did, so ' +
-      'write the `task` in full: what to do, which files, what done looks like, and what the earlier steps found, ' +
-      'quoted where it needs the words.',
+      'write the `task` in full: what to do, acceptance criteria, relevant decisions, files or diff, test commands and results, ' +
+      'and outstanding issues. Quote the details the next role needs to act on.',
     '2. End your turn after you start a helper. You are woken with its whole conversation: what it was told, what it ' +
       'said, and a line for each tool it called. Read it before you decide anything. A step that stopped is not a step ' +
       'that is ready: start the next when the result does what was asked and its checks passed.',
@@ -639,8 +641,8 @@ export function pipelineHelperBrief(orchestrator: string, role: string, roleBrie
     `You are the ${role} in a pipeline the ${orchestrator} runs, one step at a time. ` +
     (roleBrief?.trim() ? `${roleBrief.trim()}\n\n` : '') +
     `The ${orchestrator} wrote this brief for your step:\n\n${task.trim()}\n\n` +
-    'Do this step only: the steps before it are done, and the ones after wait for you. When you are done, reply with ' +
-    'what you did, what you decided and why, what is left, and the files to look at. The ' +
+    'Do this step only. Reply with what you changed or reviewed, the files or diff, commands run and results, ' +
+    'any reproducible failure, and what is still open. The ' +
     `${orchestrator} reads your whole conversation, then decides whether the step is ready and what comes next.`
   );
 }

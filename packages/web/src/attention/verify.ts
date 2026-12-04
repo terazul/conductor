@@ -345,8 +345,7 @@ console.log('\n5 · a stopped agent is offered only what can work, and is counte
   check('alerts count on the tab', counted.count === 2, JSON.stringify(counted));
   check('but never turn it red: a stopped agent does not get worse by waiting', !counted.urgent);
   check('a twelve-minute request still does', badgeState([request], 2, t0 + 13 * MIN).urgent);
-  const done = badgeState([], 2, t0, 3);
-  check('a finished job you have not seen counts on the tab too, and never turns it red (Amendment 87)', done.count === 5 && !done.urgent);
+  check('only requests and alerts requiring input count on the tab', badgeState([request], 2, t0).count === 3);
   check('a request chimes after a minute, not before', dueForChime([request], [], t0 + 30_000, new Set()).length === 0);
   check('and then it does', dueForChime([request], [], t0 + 61_000, new Set()).join() === 'r1');
   const now = dueForChime([], [alert()], t0, new Set());

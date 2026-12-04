@@ -105,7 +105,7 @@ import {
 import { CustomSetup } from './CustomSetup.js';
 import { moveRow, rolesAbove, sameStack, toggleWait } from './order.js';
 import { Pipeline } from './Pipeline.js';
-import { defaultListed, helperCapFor, helpersInAll, orchestrates, unresolvedListed, type ListedRole } from './orchestrated.js';
+import { CODEX_PIPELINE_LEAD, defaultListed, helperCapFor, helpersInAll, orchestrates, unresolvedListed, type ListedRole } from './orchestrated.js';
 import {
   METHODS,
   STACKS_KEY,
@@ -354,38 +354,9 @@ function Spawn() {
   const tokenParse = parseTokens(budgetTok);
   const tokenCap = 'cap' in tokenParse ? tokenParse.cap : null;
   const tokenWhy = !claude && !caps.costUsd && 'why' in tokenParse ? tokenParse.why : null;
-  const launchOn = useMemo<EngineLaunch>(
-    () => ({
-      provider,
-      caps,
-      model: engineModel.trim(),
-      budgetTokens: tokenCap,
-      ...(codex && caps.githubTools && allowGithub ? { allowGithub: true } : {}),
-      ...(helperModel.trim() ? { helperModel: helperModel.trim() } : {}),
-    }),
-    [provider, caps, engineModel, tokenCap, codex, allowGithub, helperModel],
-  );
   /** Plan mode, on an engine without it, is sent — and shown — as "ask me". */
   const launchMode = codex ? codexMode : mode;
   const shownMode = modeOn(launchMode, caps);
-  /*
-   * The efforts the chosen model takes (Amendment 190): those its engine's list names, or all
-   * five where it names none (Claude, OpenRouter, an id typed). A model picked that doesn't take
-   * the one chosen moves it to the nearest it does, and the line under the row says so, for that
-   * model, until you pick one yourself.
-   */
-  const offered = useMemo(
-    () => effortsFor(claude ? undefined : theirs.list?.models.find((m) => m.id === engineModel.trim())?.efforts),
-    [claude, theirs.list, engineModel],
-  );
-  const [effortMoved, setEffortMoved] = useState<{ model: string; line: string } | null>(null);
-  useEffect(() => {
-    const to = nearestEffort(effort, offered);
-    if (to === effort) return;
-    setEffort(to);
-    setEffortMoved({ model: engineModel.trim(), line: effortMovedLine(engineModel.trim(), effort, to) });
-  }, [offered, effort, engineModel]);
-
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; detail?: string } | null>(null);
   const [launched, setLaunched] = useState<CreateJobResponse | null>(null);
@@ -465,10 +436,7 @@ function Spawn() {
    * none on an engine that cannot start helpers. With none the stack is one agent, so the
    * orchestrator row becomes a plain architect and nothing says it orchestrates (`orchestratedFor`).
    */
-  // Codex orchestrates with plain helpers, not listed roles (Amendment 228): it lists none, so the orchestrated
-  // stack is one agent whose row takes "+ up to N helpers" and the helpers' model (Amendment 244). It listed the
-  // default roles behind the scenes, which left the orchestrator with no helper count to choose.
-  const listed: readonly ListedRole[] = has.helpers && !codex ? (listedEdit ?? defaultListed(personas)) : [];
+  const listed: readonly ListedRole[] = has.helpers ? (listedEdit ?? defaultListed(personas)) : [];
   const inAll = helpersInAll(listed, pipeHelpers);
   const ownRows = isCustom
     ? toPreset(CUSTOM_ID, customName.trim() || 'custom', custom, personas)
@@ -481,15 +449,45 @@ function Spawn() {
    * that orchestrates (Amendment 142, custom.ts `orchestrates`), whether or not any role is left,
    * so the list stays editable when it is one agent. None on an engine that cannot start helpers.
    */
-  // None on Codex (Amendment 244): it lists no roles, so its row keeps "+ up to N helpers".
-  const listsUnder: string | null = !has.helpers || codex
+  const listsUnder: string | null = !has.helpers
     ? null
     : isCustom
       ? (orchestratorRow(custom)?.role ?? null)
       : base.orchestrated === true
         ? (preset.roles[0]?.role ?? null)
         : null;
-  const listsRoles = !codex && listsUnder !== null;
+  const listsRoles = listsUnder !== null;
+  const codexOrchestrated = codex && listsRoles && orchestrates(listed);
+  const resolvedEngineModel = engineModel.trim() || (codexOrchestrated ? CODEX_PIPELINE_LEAD : '');
+  const launchOn = useMemo<EngineLaunch>(
+    () => ({
+      provider,
+      caps,
+      model: resolvedEngineModel,
+      budgetTokens: tokenCap,
+      ...(codex && caps.githubTools && allowGithub ? { allowGithub: true } : {}),
+      ...(helperModel.trim() ? { helperModel: helperModel.trim() } : {}),
+    }),
+    [provider, caps, resolvedEngineModel, tokenCap, codex, allowGithub, helperModel],
+  );
+  /*
+   * The efforts the chosen model takes (Amendment 190): those its engine's list names, or all
+   * five where it names none (Claude, OpenRouter, an id typed). A model picked that doesn't take
+   * the one chosen moves it to the nearest it does, and the line under the row says so, for that
+   * model, until you pick one yourself.
+   */
+  const offered = useMemo(
+    () => effortsFor(claude ? undefined : theirs.list?.models.find((m) => m.id === resolvedEngineModel)?.efforts),
+    [claude, theirs.list, resolvedEngineModel],
+  );
+  const [effortMoved, setEffortMoved] = useState<{ model: string; line: string } | null>(null);
+  useEffect(() => {
+    const to = nearestEffort(effort, offered);
+    if (to === effort) return;
+    setEffort(to);
+    setEffortMoved({ model: resolvedEngineModel, line: effortMovedLine(resolvedEngineModel, effort, to) });
+  }, [offered, effort, resolvedEngineModel]);
+
   /** Change a preset row's place or ticks for this launch; back to the preset's own is no change. */
   const arrange = (roles: PresetRole[]): void =>
     setArranged(sameStack(roles, base.roles) ? null : { presetId, roles });
@@ -598,12 +596,17 @@ function Spawn() {
     () => autonomyOn(toAutonomy(launchPills, budgetPerAgent, effort, launchMode), launchOn),
     [launchPills, budgetPerAgent, effort, launchMode, launchOn],
   );
-  const codexPipeline = codex && (presetId === 'full' || preset.roles.some((r) => r.dependsOnRoles?.length));
+  const codexPipeline = codex && (codexOrchestrated || presetId === 'full' || preset.roles.some((r) => r.dependsOnRoles?.length));
   const engineCatalog = theirs.list?.models;
   const specs = useMemo(
     () => specsOn(
       toAgentSpecs(preset, launchPills, budgetPerAgent, effort, picks, tiers, helpers, launchMode, personas, listed, inAll),
-      codexPipeline ? { ...launchOn, roleModels: codexModels, ...(engineCatalog ? { modelCatalog: engineCatalog } : {}) } : launchOn,
+      codexPipeline ? {
+        ...launchOn,
+        roleModels: codexModels,
+        modelCatalog: engineCatalog,
+        helperRoleModels: Object.fromEntries(listed.map((r) => [r.id, r.codexModel])),
+      } : launchOn,
     ),
     [preset, launchPills, budgetPerAgent, effort, picks, tiers, helpers, launchMode, personas, listed, inAll, launchOn, codexPipeline, codexModels, engineCatalog],
   );
@@ -1076,7 +1079,7 @@ function Spawn() {
                     disabled={id !== CLAUDE && why !== null}
                     title={why ?? undefined}
                     onClick={() => {
-                      if (id === CODEX) choosePreset(SINGLE_ID);
+                      if (id === CODEX && !listsRoles) choosePreset(SINGLE_ID);
                       setProvider(id);
                       setEngineModel('');
                       setHelperModel('');
@@ -1120,7 +1123,7 @@ function Spawn() {
             {(theirs.list?.models.length ?? 0) > 0 ? (
               <ProviderModelSelect
                 models={theirs.list!.models}
-                value={engineModel}
+                value={resolvedEngineModel}
                 onChange={setEngineModel}
                 onRefresh={theirs.refresh}
                 loading={theirs.loading}
@@ -1131,7 +1134,7 @@ function Spawn() {
               <span className="ui-model">
                 <input
                   className="sp-input sp-engmodel"
-                  value={engineModel}
+                  value={resolvedEngineModel}
                   spellCheck={false}
                   placeholder="a model id"
                   aria-label={`Model id on ${providerLabel(provider)}`}
@@ -1208,11 +1211,6 @@ function Spawn() {
           </div>
         )}
 
-        {codex && base.orchestrated === true && (
-          <div className="sp-cf-note">
-            On ChatGPT (Codex) the orchestrator runs plain helpers rather than listed roles: choose how many on its row (+ up to N helpers), then the helpers&apos; model.
-          </div>
-        )}
         <div className="sp-plan">
           <div className="sp-plan-head">
             <span className="sp-lab">
@@ -1391,6 +1389,7 @@ function Spawn() {
                     tiers={tiers}
                     claude={claude}
                     model={launchOn.model}
+                    {...(codex ? { codexCatalog: engineCatalog ?? [] } : {})}
                     onChange={setListedEdit}
                     helpers={inAll}
                     onHelpers={setPipeHelpers}
@@ -1574,7 +1573,7 @@ function Spawn() {
           ))}
         </div>
         )}
-        {has.effort && !claude && effortMoved && effortMoved.model === engineModel.trim() && (
+        {has.effort && !claude && effortMoved && effortMoved.model === resolvedEngineModel && (
           <div className="sp-cf-note">{effortMoved.line}</div>
         )}
 
