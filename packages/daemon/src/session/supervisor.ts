@@ -235,14 +235,6 @@ function currentPersona(p: AgentPersona): AgentPersona {
   return { persona: p.persona, systemPrompt: now.systemPrompt.trim() || null, skills: skills.length ? skills : null };
 }
 
-/** A stored persona as a runner's scope takes it: the persona's id stays on the row. */
-function personaScope(p: AgentPersona): { systemPrompt?: string; skills?: string[] } {
-  return {
-    ...(p.systemPrompt ? { systemPrompt: p.systemPrompt } : {}),
-    ...(p.skills?.length ? { skills: p.skills } : {}),
-  };
-}
-
 /**
  * Why an agent waiting on a stopped one is paused (Amendment 88). It doesn't start by
  * itself: resuming it runs it without that one, and removing that one from the stack
@@ -1164,6 +1156,21 @@ export class Supervisor implements AgentControl {
     this.#pushEntities({ agents: [getAgent(this.#db, agentId)!] });
   }
 
+  #personaScope(agentId: string, job: Job): { systemPrompt?: string; skills?: string[] } {
+    const persona = currentPersona(getAgentPersona(this.#db, agentId));
+    const push = job.isolation === 'worktree' && jobWhenDone(agentsForJob(this.#db, job.id)).push;
+    const systemPrompt = [
+      persona.systemPrompt,
+      push && 'When done → push is enabled for this job. Conductor will push to origin after the whole job finishes ' +
+        'and any earlier enabled steps succeed. Leave the push to Conductor and finish your turn without calling ' +
+        'github_push or git push, unless the user separately asks for a push before the job finishes.',
+    ].filter(Boolean).join('\n\n');
+    return {
+      ...(systemPrompt ? { systemPrompt } : {}),
+      ...(persona.skills?.length ? { skills: persona.skills } : {}),
+    };
+  }
+
   #autonomyFor(agentId: string): Autonomy {
     return getAgent(this.#db, agentId)?.autonomy ?? DEFAULT_AUTONOMY;
   }
@@ -1280,7 +1287,7 @@ export class Supervisor implements AgentControl {
         autonomy: this.#autonomyFor(agentId),
         spentUsd: agent.costUsd,
         // Its persona as it is now in Settings, its launch copy if that's gone (Amendment 178).
-        ...personaScope(currentPersona(getAgentPersona(this.#db, agentId))),
+        ...this.#personaScope(agentId, job),
       });
       this.#runners.set(agentId, runner);
 
@@ -3109,7 +3116,7 @@ export class Supervisor implements AgentControl {
         autonomy: this.#autonomyFor(agentId),
         spentUsd: agent.costUsd,
         // Its persona as it is now in Settings, its launch copy if that's gone (Amendment 178).
-        ...personaScope(currentPersona(getAgentPersona(this.#db, agentId))),
+        ...this.#personaScope(agentId, job),
       });
       this.#runners.set(agentId, runner);
 
