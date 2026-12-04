@@ -942,7 +942,8 @@ options is what you want (`o` picks it). `⎋` on a question clears your choices
 Use **Answer** for a decision, the normal approval controls for permissions, and **I've done this**
 after completing a manual step. A confirmation that is waiting for the agent or a free slot
 appears in **Updates** and sends automatically when the agent can receive it. If delivery fails,
-the card returns to **Needs You** so you can retry.
+the card returns to **Needs You**. You can **Retry confirmation** or **Dismiss without sending**
+if the original session or folder is unavailable or you no longer need to notify the agent.
 The badge counts open requests and alerts that require input.
 
 **Updates** holds completed milestones, merges, automatic retries, budget warnings, and turns
