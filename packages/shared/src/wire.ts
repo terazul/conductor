@@ -1921,3 +1921,21 @@ export interface StopRetryingResponse {
 export interface StopWaitingResponse {
   agents: Agent[];
 }
+
+/** Sparse minute buckets for the rolling Diagnostics timeline. Times are Unix milliseconds. */
+export interface TrafficHistory {
+  start: number;
+  end: number;
+  points: {
+    minute: number;
+    provider: string | null;
+    input: number;
+    output: number;
+    reports: number;
+    retries: number;
+    messages: number;
+    replies: number;
+    tools: number;
+    requests: number;
+  }[];
+}

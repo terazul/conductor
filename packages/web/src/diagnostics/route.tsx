@@ -21,6 +21,7 @@ import {
 import type { ScreenDef } from '../lib/screens.js';
 import type { EventPayload } from '@conductor/shared';
 import { useEffect, useState } from 'react';
+import { Traffic } from './Traffic.js';
 import { errorText } from '../lib/errors.js';
 import { behindLine, buildTag, fmtWhen, getBuild, type Build } from './build.js';
 import { cleanUp, confirmLine, doneLine, getStorage, storageLine, type Storage } from './storage.js';
@@ -51,6 +52,11 @@ function Diagnostics() {
           <Kv k="slots" v={`${slots.used}/${slots.total}`} />
           <Kv k="cost today" v={`$${costToday.toFixed(2)}`} />
         </div>
+      </section>
+
+      <section>
+        <h2 style={h2}>Traffic and activity</h2>
+        <Traffic fixture={status === 'fixture'} />
       </section>
 
       <section>

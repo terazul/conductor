@@ -18,7 +18,7 @@
 import { request as httpRequest } from 'node:http';
 import { build } from './index.js';
 import { refuseNonLocal } from './guard.js';
-import { dbPath } from './db/index.js';
+import { dbPath, openMemoryDb } from './db/index.js';
 import { allowHome, conductorHome, declineHome, decideAtBoot, resetStorageForTest, saveMemoryHome } from './storage.js';
 import { forgetSettings, patchSettings, readSettings } from './settings.js';
 import { askFirst } from './setup.js';
@@ -27,9 +27,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { execFileSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eventLog } from './eventlog.js';
+import { EventLog, eventLog } from './eventlog.js';
 import { registerSnapshotContributor } from './hub.js';
-import type { Alert, Job, ServerFrame } from '@conductor/shared';
+import { trafficHistory } from './routes/traffic.js';
+import type { Alert, EventPayload, Job, ServerFrame, TrafficHistory } from '@conductor/shared';
 
 const PORT = 7799;
 const SETUP_PORT = 7798;
@@ -91,6 +92,39 @@ function connect(since: number): Promise<{
 
 const scope = { projectId: 'prj_smoke', jobId: 'job_smoke', agentId: 'agt_smoke' };
 
+function checkTraffic(): void {
+  const db = openMemoryDb();
+  const log = new EventLog(db);
+  const now = Date.parse('2026-12-04T12:32:45.000Z');
+  const add = (offset: number, payload: EventPayload) =>
+    log.append({ ...scope, ts: new Date(now + offset).toISOString(), payload });
+  add(-15_000, { kind: 'usage', costUsd: 0, inputTokens: 900, outputTokens: 400,
+    traffic: { provider: 'codex', input: 10, output: 5 } });
+  add(-10_000, { kind: 'usage', costUsd: 0, inputTokens: 920, outputTokens: 410,
+    traffic: { provider: 'codex', input: 20, output: 10 } });
+  add(-5_000, { kind: 'usage', costUsd: 0, inputTokens: 200, outputTokens: 100,
+    traffic: { provider: 'claude', input: 40, output: 20 } });
+  add(-2_000, { kind: 'usage', costUsd: 0, inputTokens: 500, outputTokens: 100 });
+  add(-1_500, { kind: 'api_retry', attempt: 1, maxRetries: 3, delayMs: 1000,
+    cause: 'server', httpStatus: 503, error: 'unavailable' });
+  add(-1_000, { kind: 'user_text', text: 'Do the work.' });
+  add(0, { kind: 'text', text: 'Working on it.' });
+  add(1, { kind: 'text', text: 'Future.' });
+  add(-60 * 60_000, { kind: 'text', text: 'Earlier.' });
+  const report = trafficHistory(db, now);
+  const codex = report.points.find((p) => p.provider === 'codex');
+  const claude = report.points.find((p) => p.provider === 'claude');
+  const legacy = report.points.find((p) => p.provider === 'unknown');
+  const activity = report.points.find((p) => p.provider === null);
+  check('traffic buckets sum reported token deltas per provider', codex?.input === 30 && codex.output === 15 &&
+    codex.reports === 2 && claude?.input === 40 && claude.output === 20);
+  check('legacy usage counts as a report without inferring tokens from running totals',
+    legacy?.reports === 1 && legacy.input === 0 && legacy.output === 0 && legacy.retries === 1);
+  check('Conductor activity is separate and limited to the rolling window',
+    report.end - report.start === 60 * 60_000 && activity?.messages === 1 && activity.replies === 1 && report.points.length === 4);
+  db.close();
+}
+
 async function main(): Promise<void> {
   process.env['CONDUCTOR_DB'] = `/tmp/conductor-smoke-${Date.now()}.db`;
   process.env['CONDUCTOR_PORT'] = String(PORT);
@@ -128,6 +162,10 @@ async function main(): Promise<void> {
   };
   check('health responds', health.ok === true);
   check('log starts empty', health.seq === 0, `seq=${health.seq}`);
+  const traffic = await app.inject({ method: 'GET', url: '/api/diagnostics/traffic' });
+  check('Diagnostics traffic endpoint exposes an empty history on a fresh daemon',
+    traffic.statusCode === 200 && traffic.json<TrafficHistory>().points.length === 0);
+  checkTraffic();
 
   console.log('\n2 · subscribe from zero');
   const a = await connect(0);
