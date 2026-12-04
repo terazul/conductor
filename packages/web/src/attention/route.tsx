@@ -83,6 +83,7 @@ function isTextField(el: EventTarget | null): boolean {
 function UpdatesSection({ updates, card, startOpen = false }: { updates: Alert[]; card: (a: Alert) => React.ReactNode; startOpen?: boolean }) {
   const [open, setOpen] = useState(startOpen);
   const [busy, setBusy] = useState(false);
+  const dismissible = updates.filter((a) => !a.confirmationPending);
   return (
     <section className="atn-updates">
       <div className="atn-updates-head">
@@ -92,10 +93,10 @@ function UpdatesSection({ updates, card, startOpen = false }: { updates: Alert[]
         <button
           type="button"
           className="atn-updates-clear"
-          disabled={busy}
+          disabled={busy || dismissible.length === 0}
           onClick={() => {
             setBusy(true);
-            void Promise.allSettled(updates.map((a) => dismissAlert(a.id))).finally(() => setBusy(false));
+            void Promise.allSettled(dismissible.map((a) => dismissAlert(a.id))).finally(() => setBusy(false));
           }}
         >
           dismiss all

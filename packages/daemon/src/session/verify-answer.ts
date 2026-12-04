@@ -420,17 +420,36 @@ async function main(): Promise<void> {
   reopened.close();
 
   const confirm = `/api/alerts/${card!.id}/complete-step`;
-  const failedDelivery = send('POST', confirm);
+  const occupier = 'agt_confirm_slot';
+  agent(occupier, { sdkSessionId: 'session_confirm_slot' });
+  await send('PATCH', '/api/settings', { settings: { 'conductor.slots': '1' } });
+  await send('POST', `/api/agents/${occupier}/message`, { text: 'Keep the slot occupied.' });
   await until(() => runs.length === startManual + 3);
-  runs[startManual + 2]!.finish(false, true);
-  check('provider refusal keeps the same manual step available to retry',
-    (await failedDelivery).status === 409 && (await snapshot()).alerts.some((a) => a.id === card!.id));
+  const queuedConfirmation = await send<{ delivery: string }>('POST', confirm);
+  check('confirming with every slot occupied queues once and returns immediately',
+    queuedConfirmation.status === 202 && queuedConfirmation.body.delivery === 'queued' &&
+    (await send('POST', confirm)).status === 202 && runs.length === startManual + 3);
+  const reopenedQueue = new DatabaseSync(join(ROOT, 'conductor.db'));
+  check('the queued confirmation is visible after reopening the database',
+    new Alerts(reopenedQueue).list().find((a) => a.id === card!.id)?.confirmationPending === true);
+  reopenedQueue.close();
+  runs[startManual + 2]!.finish();
+  await until(() => runs.length === startManual + 4);
+  check('the queued confirmation starts automatically in the originating session',
+    runs[startManual + 3]?.options.resume === 'session_sign_in');
+  runs[startManual + 3]!.finish(false, true);
+  await until(() => new Alerts(db).list().some((a) => a.id === card!.id && !!a.confirmationError));
+  const failed = (await snapshot()).alerts.find((a) => a.id === card!.id);
+  check('provider refusal returns the same card to Needs You for retry',
+    !!failed?.confirmationError && !failed.confirmationPending);
+  await send('PATCH', '/api/settings', { settings: { 'conductor.slots': null } });
+
   const delivered = send('POST', confirm);
-  await until(() => runs.length === startManual + 4 && runs.at(-1)!.prompts.length > 0);
+  await until(() => runs.length === startManual + 5 && runs.at(-1)!.prompts.length > 0);
   check('confirming sends the exact step into the originating session',
     runs.at(-1)!.options.resume === 'session_sign_in' && runs.at(-1)!.prompts[0]!.includes(step));
   callTool(manual, 'turn_outcome', { status: 'complete', detail: 'Staging deployment succeeded.' });
-  runs[startManual + 3]!.finish(false);
+  runs[startManual + 4]!.finish(false);
   check('accepted delivery clears the step and records the deployment in Updates',
     (await delivered).status === 204 && await until(() => getAgent(db, manual)?.status === 'done') &&
     (await snapshot()).alerts.some((a) => a.kind === 'turn_complete' && a.detail === 'Staging deployment succeeded.') &&

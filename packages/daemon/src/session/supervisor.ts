@@ -68,7 +68,10 @@ import {
 import { arbiter, type AgentControl } from '../arbiter/index.js';
 import { row, tx, type Db } from '../db/index.js';
 import { extractQuestions } from './translate.js';
-import { clearTurnOutcome, saveTurnOutcome, turnOutcome, TURN_OUTCOME_INSTRUCTIONS } from './turn-outcome.js';
+import {
+  clearTurnOutcome, failManualConfirmation, queuedManualConfirmations, queueManualConfirmation,
+  saveTurnOutcome, turnOutcome, TURN_OUTCOME_INSTRUCTIONS, type TurnOutcomeRow,
+} from './turn-outcome.js';
 import { onDayTurn } from '../daily.js';
 import { eventLog } from '../eventlog.js';
 import { hub, registerSnapshotContributor } from '../hub.js';
@@ -1035,6 +1038,7 @@ export class Supervisor implements AgentControl {
    * state change; cheap enough to be unconditional.
    */
   pump(): void {
+    this.#pumpManualConfirmations();
     for (const agent of listAgents(this.#db)) {
       if (agent.status !== 'queued') continue;
       /*
@@ -2016,14 +2020,60 @@ export class Supervisor implements AgentControl {
       () => resolveRequest(this.#db, request.id, { type: 'answer', by }));
   }
 
-  async completeManualStep(id: string): Promise<void> {
+  #manualDeliveries = new Set<string>();
+  #shuttingDown = false;
+
+  #manualReady(outcome: TurnOutcomeRow): boolean {
+    const agent = getAgent(this.#db, outcome.agent_id);
+    if (this.#shuttingDown || !agent || agent.status === 'stopped' || this.#halting.has(agent.jobId) ||
+        this.#active.has(agent.id) || this.#manualDeliveries.has(agent.id) ||
+        this.#slotsUsed() >= slotLimit() || arbiter().openFor(agent.id).length > 0) return false;
+    const job = getJob(this.#db, agent.jobId);
+    return !job || !this.#afterFinish(job, agent.id, `manual:${outcome.id}`, () => this.pump());
+  }
+
+  #pumpManualConfirmations(): void {
+    if (this.#slotsUsed() >= slotLimit()) return;
+    for (const outcome of queuedManualConfirmations(this.#db)) {
+      if (this.#manualReady(outcome)) void this.#sendManualConfirmation(outcome).catch(() => {
+        // The card carries the delivery error and can be retried.
+      });
+    }
+  }
+
+  async #sendManualConfirmation(outcome: TurnOutcomeRow): Promise<void> {
+    this.#manualDeliveries.add(outcome.agent_id);
+    this.#restarted.delete(outcome.agent_id);
+    const prefix = outcome.action_number === null ? '' : `Action #${outcome.action_number}\n\n`;
+    try {
+      await this.#deliverTurnResponse(outcome.agent_id,
+        prefix + `The user confirmed they completed this step: ${outcome.detail}\nContinue from where you stopped.`, () => {
+          clearTurnOutcome(this.#db, outcome.id);
+          alertsChanged();
+        });
+    } catch (err) {
+      if (!this.#shuttingDown) {
+        failManualConfirmation(this.#db, outcome.id, thrown(err));
+        alertsChanged();
+      }
+      throw err;
+    } finally {
+      this.#manualDeliveries.delete(outcome.agent_id);
+      if (!this.#shuttingDown) this.pump();
+    }
+  }
+
+  async completeManualStep(id: string): Promise<'queued' | 'delivered'> {
     const outcome = turnOutcome(this.#db, id);
     if (outcome?.state !== 'manual') throw new Error('This manual step is no longer pending.');
-    const prefix = outcome.action_number === null ? '' : `Action #${outcome.action_number}\n\n`;
-    await this.#deliverTurnResponse(outcome.agent_id, prefix + `The user confirmed they completed this step: ${outcome.detail}\nContinue from where you stopped.`, () => {
-      clearTurnOutcome(this.#db, id);
-      alertsChanged();
-    });
+    if (outcome.confirmed_at) return 'queued';
+    const agent = getAgent(this.#db, outcome.agent_id);
+    if (!agent || agent.status === 'stopped') throw new Error('The originating session is stopped.');
+    queueManualConfirmation(this.#db, id);
+    alertsChanged();
+    if (!this.#manualReady(outcome)) return 'queued';
+    await this.#sendManualConfirmation(outcome);
+    return 'delivered';
   }
 
   /** Associate the structured request with the Action the agent is handling. */
@@ -3669,6 +3719,7 @@ export class Supervisor implements AgentControl {
    * them here labelled every agent that was mid-run `failed`.
    */
   async shutdown(): Promise<void> {
+    this.#shuttingDown = true;
     // Waits for the model are not saved: a restart resumes those agents as any other (Amendment 123).
     retryBook().clear();
     // Nor the outages (Amendment 192): `reconcile` rejoins their agents from the event log.

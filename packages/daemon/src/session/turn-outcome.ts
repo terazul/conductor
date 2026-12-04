@@ -15,6 +15,8 @@ export interface TurnOutcomeRow {
   state: 'complete' | 'manual' | 'recovering' | 'unresolved';
   detail: string;
   created_at: string;
+  confirmed_at: string | null;
+  confirmation_error: string | null;
 }
 
 export function turnOutcome(db: Db, id: string): TurnOutcomeRow | undefined {
@@ -35,6 +37,22 @@ export function clearTurnOutcome(db: Db, id: string): void {
   db.prepare('DELETE FROM turn_outcomes WHERE id = ?').run(id);
 }
 
+export function queueManualConfirmation(db: Db, id: string): void {
+  db.prepare('UPDATE turn_outcomes SET confirmed_at = ?, confirmation_error = NULL WHERE id = ?')
+    .run(new Date().toISOString(), id);
+}
+
+export function failManualConfirmation(db: Db, id: string, error: string): void {
+  db.prepare('UPDATE turn_outcomes SET confirmed_at = NULL, confirmation_error = ? WHERE id = ?').run(error, id);
+}
+
+export function queuedManualConfirmations(db: Db): TurnOutcomeRow[] {
+  return rows<TurnOutcomeRow>(db.prepare(`
+    SELECT * FROM turn_outcomes WHERE state = 'manual' AND confirmed_at IS NOT NULL
+    ORDER BY confirmed_at, id
+  `).all());
+}
+
 export function turnOutcomeAlerts(db: Db): Alert[] {
   return rows<TurnOutcomeRow & { project_id: string; job_id: string }>(db.prepare(`
     SELECT t.*, a.project_id, a.job_id FROM turn_outcomes t JOIN agents a ON a.id = t.agent_id
@@ -49,6 +67,8 @@ export function turnOutcomeAlerts(db: Db): Alert[] {
     agentIds: [t.agent_id],
     since: t.created_at,
     detail: t.detail,
+    ...(t.confirmed_at ? { confirmationPending: true } : {}),
+    ...(t.confirmation_error ? { confirmationError: t.confirmation_error } : {}),
     ...(t.action_number !== null ? { actionNumber: t.action_number } : {}),
   }));
 }
