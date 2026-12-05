@@ -13,6 +13,18 @@ import { agentLabelsOf } from '../agent/tabs.js';
 import { actionEditable } from '@conductor/shared';
 import { moveBefore } from '../fleet/order.js';
 
+export const BULK_STATUS_LABELS: Record<ActionItem['status'], string> = {
+  new: 'Unassigned',
+  assigned: 'Assigned',
+  active: 'Active',
+  hold: 'On hold',
+  closed: 'Completed',
+};
+
+export function pickStatus(items: readonly ActionItem[], status: ActionItem['status']): Set<string> {
+  return new Set(items.filter((item) => item.status === status).map((item) => item.id));
+}
+
 export const ITEM_STATUS: Record<ActionStatus, string> = {
   new: 'New',
   assigned: 'Assigned',

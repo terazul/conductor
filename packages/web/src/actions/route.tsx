@@ -16,7 +16,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ActionDependencies, ActionGroup, ActionItem, Agent, Project, ProjectColor } from '@conductor/shared';
-import { ACTION_DESCRIPTION_MAX, ACTION_NAME_MAX, actionAgentIdle } from '@conductor/shared';
+import { ACTION_DESCRIPTION_MAX, ACTION_NAME_MAX, ACTION_STATUSES, actionAgentIdle } from '@conductor/shared';
 import type { ScreenDef } from '../lib/screens.js';
 import { useAgents, useJobs, useProjects } from '../lib/store.js';
 import { useRoute } from '../shell/Navigator.js';
@@ -31,6 +31,8 @@ import { useCommand, type CommandHandle } from '../agent/endpoints.js';
 import {
   GROUP_STATUS,
   ITEM_STATUS,
+  BULK_STATUS_LABELS,
+  pickStatus,
   PRIORITIES,
   addTarget,
   agentLabelMap,
@@ -494,9 +496,22 @@ function GroupPane({ project, group, agents, itemId, sort }: { project: Project;
 
       {group.items.length > 0 && (
         <div className="ac-pickbar">
-          <button type="button" className="ac-btn" onClick={() => setPicked(new Set(group.items.filter((i) => i.status === 'closed').map((i) => i.id)))} disabled={!group.items.some((i) => i.status === 'closed')} title="Select every closed item, to delete them together">
-            select closed
-          </button>
+          <select
+            className="ac-pick"
+            aria-label="Select Actions by status"
+            value=""
+            onChange={(e) => {
+              const status = ACTION_STATUSES.find((s) => s === e.target.value);
+              if (status) setPicked(pickStatus(group.items, status));
+            }}
+          >
+            <option value="" disabled>Select by status</option>
+            {ACTION_STATUSES.map((status) => (
+              <option key={status} value={status} disabled={!group.items.some((i) => i.status === status)}>
+                {BULK_STATUS_LABELS[status]}
+              </option>
+            ))}
+          </select>
           <button type="button" className="ac-btn" onClick={() => setPicked(new Set(group.items.map((i) => i.id)))} title="Select every item">
             select all
           </button>
