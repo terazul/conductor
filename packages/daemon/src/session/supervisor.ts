@@ -19,7 +19,7 @@
  */
 
 import { onSettingsChanged, readSettings } from '../settings.js';
-import { PERSONAS_KEY, branchTargetKey, isModelWaitNote, jobWhenDone, personaFor, personasFrom, renamedPersona, stepsOn } from '@conductor/shared';
+import { BUILT_IN_PERSONAS, PERSONAS_KEY, branchTargetKey, isModelWaitNote, jobWhenDone, personaFor, personasFrom, renamedPersona, stepsOn } from '@conductor/shared';
 import { branchExists, git, listWorktrees, repoRoot } from '../workspace/git.js';
 import { canonicalRoot } from '../workspace/paths.js';
 import { resolveTarget } from '../workspace/branches.js';
@@ -1160,14 +1160,16 @@ export class Supervisor implements AgentControl {
 
   #personaScope(agent: Agent, job: Job, resuming: boolean): { systemPrompt?: string; skills?: string[] } {
     const persona = currentPersona(getAgentPersona(this.#db, agent.id));
-    const roles = resuming ? this.#rolesScope(agent).roles : undefined;
+    const roles = this.#rolesScope(agent).roles;
     const helperCap = agent.helperCap ?? 0;
+    const pipeline = roles?.length && helperCap > 0 ? pipelineSection(agent.role, helperCap, roles, SEND_BACKS_MAX) : null;
+    const defaultArchitect = persona.persona === 'architect' && persona.systemPrompt === personaFor(BUILT_IN_PERSONAS, 'architect')?.systemPrompt;
+    const personaPrompt = pipeline && defaultArchitect ? null : persona.systemPrompt;
     const push = job.isolation === 'worktree' && jobWhenDone(agentsForJob(this.#db, job.id)).push;
     const systemPrompt = [
-      persona.systemPrompt,
-      resuming && helperCap > 0 && (roles
-        ? pipelineSection(agent.role, helperCap, roles, SEND_BACKS_MAX)
-        : orchestratorSection(agent.role, helperCap)),
+      pipeline,
+      personaPrompt && (pipeline ? `Apply the following persona guidance where it supports the orchestration instructions above.\n\n${personaPrompt}` : personaPrompt),
+      !pipeline && resuming && helperCap > 0 && orchestratorSection(agent.role, helperCap),
       push && 'When done → push is enabled for this job. Conductor will push to origin after the whole job finishes ' +
         'and any earlier enabled steps succeed. Leave the push to Conductor and finish your turn without calling ' +
         'github_push or git push, unless the user separately asks for a push before the job finishes.',
@@ -1234,10 +1236,8 @@ export class Supervisor implements AgentControl {
     if (ask) parts.push(`\n${ask}`);
     if (hand) parts.push(`\n${hand}`);
     if (brief?.trim()) parts.push(`\nYour role is ${agent.role}. ${brief.trim()}`);
-    if (agent.helperCap) {
-      // A pipeline is run one step at a time, not split into parallel parts (Amendment 128).
-      const roles = this.#rolesScope(agent).roles;
-      parts.push(`\n${roles ? pipelineSection(agent.role, agent.helperCap, roles, SEND_BACKS_MAX) : orchestratorSection(agent.role, agent.helperCap)}`);
+    if (agent.helperCap && !agent.pipelineRoles?.length) {
+      parts.push(`\n${orchestratorSection(agent.role, agent.helperCap)}`);
     }
     return parts.join('\n').trim();
   }

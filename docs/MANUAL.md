@@ -328,7 +328,7 @@ Spawn. Jobs that were launched with it are unchanged.
 | Preset | |
 |---|---|
 | **full build pipeline** | architect designs it, then developer builds it, validator tests what was built, reviewer judges it against the plan, and scribe records it, one after another. The reviewer and the scribe are also handed the architect's plan. The default. |
-| **orchestrated pipeline** | one architect, the **orchestrator**, runs the others: it starts developer, validator, reviewer and scribe one at a time, reads what each did, writes the next one's brief, sends work back when a review fails, and asks you when it is unsure. You choose the roles it may start. See "An orchestrated pipeline" below. |
+| **orchestrated pipeline** | the **orchestrator** starts developer, validator, reviewer and scribe one at a time, reads what each did, writes the next one's brief, sends work back when a review fails, and asks you when it is unsure. You choose the roles it may start. See "An orchestrated pipeline" below. |
 | **bug fix** | debugger finds the root cause, developer fixes it. |
 | **review only** | one reviewer. Judges a change; reports findings. |
 | **analysis** | analyst explains how the code works, then scribe writes that into the project's docs. |
@@ -459,8 +459,9 @@ current turn finishes or after pausing it. The saved list applies to future help
 
 **An orchestrated pipeline.** The other presets fix the order before you launch and have each
 agent judge its own work and hand it on (`hand_off`). **orchestrated pipeline** is the other
-kind: one agent, the **orchestrator** (the architect persona), judges each result and decides which listed role runs next. Pick it beside the fixed ones, and keep the fixed ones for work
-whose steps you already know.
+kind: the **orchestrator** is responsible for the pipeline through completion. Claude and ChatGPT
+receive the orchestration instructions on the first turn and again on resume. An existing stack
+can resume the same conversation and worktree with its current helper roles and models.
 
 - **The roles it may start are listed under its row before you launch.** Unless you change
   them: developer, validator, reviewer and scribe, each on the tier its persona asks for
@@ -473,17 +474,20 @@ whose steps you already know.
   On **ChatGPT (Codex)** the lead defaults to **gpt-6.2-astra** and each worker to **gpt-6.2-sol**.
   Pick a different model for any role from the Codex catalog. The **↑** and **↓** controls set the
   starting order the lead sees. The lead may revisit a listed role after a failed check.
-  It can start only the roles in the list. The list is for this launch only;
+  It can start only the roles in the list. Select at least one helper role before launching or
+  scheduling a pipeline. The list is for this launch only;
   choosing the preset again puts the default back. A Custom setup's row can orchestrate too
   (tick **orchestrates**): the same list goes under that row, and a saved setup keeps it.
-- **How it works.** It plans the steps, then starts one role at a time with `start_helper`,
+- **How it works.** It plans the steps, delegates implementation to the Developer when configured,
+  and follows with the configured validation and review roles. It starts one role at a time with `start_helper`,
   giving it a `role` and a `task` it writes in full. Each helper starts in the job's folder and receives
   the original job instruction and the brief. The brief includes acceptance criteria, earlier decisions,
   relevant files or diff, test commands and results, and outstanding issues. It ends its turn and waits,
   **queued**, giving its slot back. When the helper has ended it is woken with that helper's
   **whole conversation**: what it was told, what it said, and a line for each tool it called
   (the same text, within the same share of the window, as for an agent in a stack). It reads
-  it before it decides whether the step is ready, and then writes the next brief. A failed, stopped or
+  it before it decides whether the step is ready, and then writes the next brief. `list_helpers`
+  shows current helper statuses and the occupied and free slots across all jobs. A failed, stopped or
   interrupted step goes back for correction or an owner decision in **Needs You**.
 - **Each helper runs as its role.** It has that persona's system prompt (what the built-in roles
   are told, above) and skills as Settings has them when it starts, its role's tools and model, and its lane is named for the role and the work's
@@ -1395,6 +1399,10 @@ name already taken in the target folder is refused, with the reason under that f
 on the folder it is already in, or choosing that folder, does nothing. Open tabs follow the move
 with their view, scroll and any unsaved edit, and the target folder opens to show it. Moving isn't
 offered in the navigator; open the folder on Files.
+
+A file link in an agent’s reply opens the current file in its job’s worktree. After that
+worktree is removed, Files can show a read-only copy from the project’s default branch and
+labels it with the branch name.
 
 ### A project's directories
 

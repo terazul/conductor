@@ -878,6 +878,51 @@ async function main(): Promise<void> {
   execFileSync('git', ['commit', '-qm', 'init'], { cwd: temp });
   project('prj_temp', temp);
 
+  const replyWorkspace = await send<{ workspace: WorkspaceRecord }>('POST', '/api/workspaces', {
+    jobId: 'job_reply_link', projectId: 'prj_temp', repoPath: temp, isolation: 'worktree',
+  });
+  const replyPath = replyWorkspace.body.workspace.path;
+  const replyFile = 'documentation/correspondence-flow.md';
+  const replyUrl = `/api/jobs/job_reply_link/file?path=${encodeURIComponent(replyFile)}`;
+  insertJob(db, { id: 'job_reply_link', projectId: 'prj_temp', prompt: 'Document the flow', isolation: 'worktree',
+    worktreePath: replyPath, branch: replyWorkspace.body.workspace.branch, status: 'done', budgetUsd: null });
+  await get('/api/jobs/job_reply_link/tree');
+  check('a reply file that has not been created yet is missing', (await get(replyUrl)).status === 404);
+  mkdirSync(join(replyPath, 'documentation'));
+  writeFileSync(join(replyPath, replyFile), '# Committed correspondence flow\n');
+  const image = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+  writeFileSync(join(replyPath, 'documentation/diagram.gif'), image);
+  execFileSync('git', ['add', 'documentation'], { cwd: replyPath });
+  execFileSync('git', ['commit', '-qm', 'Document the flow'], { cwd: replyPath });
+  const liveReply = await get<FileContentResponse>(replyUrl);
+  check('a reply link reads the new committed file from disk without refreshing the tree', liveReply.status === 200 &&
+    liveReply.body.raw.includes('Committed correspondence flow') && !liveReply.body.fallbackBranch);
+  check('the branch path list is only available after removal', (await get('/api/jobs/job_reply_link/fallback-paths')).status === 409);
+  execFileSync('git', ['merge', '--ff-only', replyWorkspace.body.workspace.branch], { cwd: temp });
+  writeFileSync(join(temp, 'main-only.txt'), 'main only\n');
+  execFileSync('git', ['add', 'main-only.txt'], { cwd: temp });
+  execFileSync('git', ['commit', '-qm', 'Only on main'], { cwd: temp });
+  check('a missing file in an existing worktree does not silently read main',
+    (await get('/api/jobs/job_reply_link/file?path=main-only.txt')).status === 404);
+  execFileSync('git', ['worktree', 'remove', replyPath], { cwd: temp });
+  execFileSync('git', ['checkout', '-qb', 'other-checkout'], { cwd: temp });
+  writeFileSync(join(temp, replyFile), '# Uncommitted checkout contents\n');
+  const fallbackReply = await get<FileContentResponse>(replyUrl);
+  check('an externally removed worktree reads the same path from the configured branch, with provenance',
+    fallbackReply.status === 200 && fallbackReply.body.fallbackBranch === 'main' &&
+    fallbackReply.body.raw === liveReply.body.raw && Boolean(fallbackReply.body.html?.includes('Committed correspondence flow')));
+  const fallbackPaths = await get<{ paths: string[] }>('/api/jobs/job_reply_link/fallback-paths');
+  check('transcript links can look up tracked paths on the fallback branch after reload', fallbackPaths.status === 200 &&
+    fallbackPaths.body.paths.includes(replyFile) && !fallbackPaths.body.paths.includes('.git'));
+  const fallbackImage = await fetch(`${BASE}/api/jobs/job_reply_link/image?path=documentation%2Fdiagram.gif`);
+  check('the image route uses the same branch fallback and preserves bytes', fallbackImage.status === 200 &&
+    Buffer.from(await fallbackImage.arrayBuffer()).equals(image));
+  check('the fallback keeps path guards and refuses writes to the removed worktree',
+    (await get('/api/jobs/job_reply_link/file?path=..%2Fsecret.txt')).status === 400 &&
+    (await send('PUT', '/api/jobs/job_reply_link/file', { path: replyFile, content: 'changed' })).status === 410 && !existsSync(replyPath));
+  execFileSync('git', ['restore', '--', replyFile], { cwd: temp });
+  execFileSync('git', ['checkout', '-q', 'main'], { cwd: temp });
+
   const branched = await send<{ workspace: WorkspaceRecord }>('POST', '/api/workspaces', {
     jobId: 'job_branch',
     projectId: 'prj_temp',

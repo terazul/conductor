@@ -20,8 +20,7 @@ import { ORCHESTRATED_ID, helperCapFor, orchestrates, type ListedRole } from './
  * What each tier is for — the plan preview says it beside the id the tier resolves to.
  *
  * The presets assign a tier PER ROLE on purpose, and that stays the default. Since Amendment
- * 148 opus goes to the roles that design and build (the architect, the orchestrator, which is
- * the architect persona, and the developer) and sonnet to every other role: the validator,
+ * 148 opus goes to the architect, orchestrator and developer, and sonnet to every other role: the validator,
  * reviewer, scribe, debugger and analyst. Spawn lets you replace it per row, or for every row
  * at once. (Amendment 41)
  */
@@ -123,14 +122,9 @@ export const PRESETS: Preset[] = [
       {
         role: 'orchestrator',
         model: 'opus',
-        persona: 'architect',
         orchestrates: true,
         does: 'runs the others, one step at a time, and judges each',
-        brief:
-          'Plan the work above as steps in order, then run them: start one role at a time with start_helper, ' +
-          'read what it did, and write the next brief in full. Send work back when a review or a test fails, ' +
-          'and ask the user when you are unsure. Change no source code yourself: the roles you start do that. ' +
-          'Close with the short summary described below, in place of the headings your role usually ends with.',
+        brief: '',
       },
     ],
   },

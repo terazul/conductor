@@ -26,7 +26,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, dirname, extname, join, sep } from 'node:path';
+import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import type {
   CreateFolderResponse,
   DeleteEntryResponse,
@@ -41,7 +41,7 @@ import type {
   Snapshot,
 } from '@conductor/shared';
 import { registerSnapshotContributor } from '../hub.js';
-import { getProject } from '../session/store.js';
+import { getJob, getProject } from '../session/store.js';
 import { eventLog } from '../eventlog.js';
 import { openDb, type Db } from '../db/index.js';
 import { KeyedLock } from './lock.js';
@@ -50,10 +50,10 @@ import { NO_GIT_BRANCH, WorktreeMgr, type EnsureRequest } from './worktree.js';
 import { Watcher } from './watcher.js';
 import { canonicalRoot, relativePosix, resolveEntry, resolveForRead, resolveForWrite } from './paths.js';
 import { MAX_TEXT_BYTES, looksBinary, ownerOf, scanChanges } from './changes.js';
-import { buildTree } from './tree.js';
+import { buildTree, MAX_TREE_ENTRIES } from './tree.js';
 import { PageTokens, type PageRoot } from './pages.js';
 import { isMarkdown, renderMarkdown } from './markdown.js';
-import { diff as gitDiff, diffUntracked, isRepo, readBlob, status, storedCopy, trackedCount } from './git.js';
+import { branchBlob, diff as gitDiff, diffUntracked, git, isRepo, readBlob, repoRoot, status, storedCopy, trackedCount } from './git.js';
 
 /** Open watchers cost file descriptors. Past this, new jobs read without watching. */
 const MAX_WATCHERS = 24;
@@ -381,8 +381,74 @@ export class WorkspaceService {
 
   // ── reads ────────────────────────────────────────────────────────────────
 
+  #existingWorkspace(jobId: string): WorkspaceRecord {
+    const ws = this.resolve(jobId);
+    try {
+      if (statSync(ws.path).isDirectory()) return ws;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') throw err;
+    }
+    throw new WorkspaceError(410, `the workspace for job ${jobId} has been removed`);
+  }
+
+  async #fallbackRoot(jobId: string, removed: WorkspaceError): Promise<{ root: string; branch: string }> {
+    const job = getJob(this.#db, jobId);
+    const tracked = this.#store.get(jobId);
+    const projectId = job?.projectId ?? tracked?.projectId;
+    if (!projectId || (job?.isolation ?? tracked?.isolation) !== 'worktree') throw removed;
+    const project = getProject(this.#db, projectId);
+    if (!project) throw removed;
+    const repo = await repoRoot(tracked?.repoPath ?? project.path).catch(() => null);
+    if (!repo) throw removed;
+    return { root: canonicalRoot(repo), branch: project.defaultBranch };
+  }
+
+  /** Paths for transcript links after cleanup. The Files sidebar still describes the worktree. */
+  async fallbackPaths(jobId: string): Promise<string[]> {
+    try {
+      this.#existingWorkspace(jobId);
+    } catch (err) {
+      if (!(err instanceof WorkspaceError) || err.status !== 410) throw err;
+      const { root, branch } = await this.#fallbackRoot(jobId, err);
+      const entries = await git(root, ['ls-tree', '-r', '-z', `refs/heads/${branch}`]).catch(() => null);
+      if (entries === null) throw err;
+      const paths: string[] = [];
+      for (const entry of entries.split('\0')) {
+        const tab = entry.indexOf('\t');
+        if (tab >= 0 && entry.slice(0, tab).includes(' blob ')) paths.push(entry.slice(tab + 1));
+        if (paths.length === MAX_TREE_ENTRIES) break;
+      }
+      return paths;
+    }
+    throw new WorkspaceError(409, 'the job’s worktree is still available');
+  }
+
+  async #readJobFile<T>(
+    jobId: string,
+    relPath: string,
+    limit: number,
+    read: (ws: WorkspaceRecord) => Promise<T>,
+    fallback: (path: string, buf: Buffer, branch: string) => T,
+  ): Promise<T> {
+    let ws: WorkspaceRecord;
+    try {
+      ws = this.#existingWorkspace(jobId);
+    } catch (err) {
+      if (!(err instanceof WorkspaceError) || err.status !== 410) throw err;
+      const { root, branch } = await this.#fallbackRoot(jobId, err);
+      resolveForRead(root, relPath);
+      const path = relativePosix(root, resolve(root, relPath));
+      const copy = await branchBlob(root, branch, path, limit);
+      if (copy === 'too large') throw new WorkspaceError(413, `${relPath} is too large to open on ${branch}`);
+      if (copy === null) throw new WorkspaceError(404, `The worktree was removed, and ${relPath} does not exist on ${branch}`);
+      return fallback(path, copy, branch);
+    }
+    return read(ws);
+  }
+
   async tree(jobId: string): Promise<FileTreeResponse> {
-    return this.treeOf(this.resolve(jobId));
+    return this.treeOf(this.#existingWorkspace(jobId));
   }
 
   /** `tree` for any root — a job's worktree, or a project directory from `dirRoot`. */
@@ -394,7 +460,11 @@ export class WorkspaceService {
 
   /** An image's bytes and its MIME type, by `served`'s rules (below). */
   async image(jobId: string, relPath: string): Promise<{ buf: Buffer; mime: string }> {
-    return this.imageOf(this.resolve(jobId), relPath);
+    return this.#readJobFile(jobId, relPath, MAX_IMAGE_BYTES, (ws) => this.imageOf(ws, relPath), (path, buf) => {
+      const mime = IMAGE_TYPES[extname(path).toLowerCase()];
+      if (!mime) throw new WorkspaceError(415, `${relPath} is not an image this pane can show`);
+      return { buf, mime };
+    });
   }
 
   async imageOf(ws: WorkspaceRecord, relPath: string): Promise<{ buf: Buffer; mime: string }> {
@@ -437,7 +507,11 @@ export class WorkspaceService {
   }
 
   async file(jobId: string, relPath: string): Promise<FileContentResponse> {
-    return this.fileOf(this.resolve(jobId), relPath);
+    return this.#readJobFile(jobId, relPath, MAX_TEXT_BYTES, (ws) => this.fileOf(ws, relPath), (path, buf, fallbackBranch) => {
+      if (looksBinary(buf)) throw new WorkspaceError(415, `${relPath} looks binary on ${fallbackBranch}`);
+      const raw = buf.toString('utf8');
+      return { path, raw, fallbackBranch, ...(isMarkdown(path) ? { html: renderMarkdown(raw).html } : {}) };
+    });
   }
 
   async fileOf(ws: WorkspaceRecord, relPath: string): Promise<FileContentResponse> {
@@ -599,7 +673,7 @@ export class WorkspaceService {
     content: string,
     createOnly = false,
   ): Promise<FileContentResponse> {
-    return this.writeOf(this.resolve(jobId), relPath, content, createOnly);
+    return this.writeOf(this.#existingWorkspace(jobId), relPath, content, createOnly);
   }
 
   /**

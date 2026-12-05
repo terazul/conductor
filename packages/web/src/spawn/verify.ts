@@ -1207,7 +1207,7 @@ console.log('\n19 · a git methodology per launch, and two gaps in Spawn left by
   const wire = readFileSync(new URL('../../../shared/src/wire.ts', import.meta.url), 'utf8');
   check("Spawn's pills are the three choices", /\{METHODS\.map\(\(m, i\) => \{/.test(route) && /onClick=\{\(\) => setMethod\(m\.id\)\}/.test(route) && !/branch in place/.test(route) && !/const ISOLATIONS/.test(route));
   check('(2) shows a name field, and only (2)', /\{method === 'named' && \(\s*<div className="sp-branchrow">/.test(route) && /id="sp-branch"/.test(route));
-  check('the launch checks its name, roles, models, and method', /\(waitForInstructions \|\| prompt\.trim\(\)\.length > 0\) &&\s*projectId !== null &&\s*!busy &&\s*modelsReady &&\s*!customBad &&\s*!singleBad &&\s*methodOk &&\s*stacksWhy === null;/.test(route) && /const methodOk = methodReady\(method, branchName, refused\);/.test(route));
+  check('the launch checks its name, roles, models, pipeline and method', /\(waitForInstructions \|\| prompt\.trim\(\)\.length > 0\) &&\s*projectId !== null &&\s*!busy &&\s*modelsReady &&\s*!customBad &&\s*!singleBad &&\s*pipelineBlocked === null &&\s*methodOk &&\s*stacksWhy === null;/.test(route) && /const methodOk = methodReady\(method, branchName, refused\);/.test(route));
   check("the project's default branch is among the names it will not take", /const refused = useMemo\(\(\) => \(selected \? \[selected\.defaultBranch\] : \[\]\), \[selected\]\);/.test(route));
   check('what is sent is launchBody, by launchRequest, with the method and the name', /const launchInput: LaunchInput \| null = useMemo\([\s\S]*?\{\s*projectId,\s*title,\s*prompt,\s*waitForInstructions,\s*method,\s*branch: branchName,/.test(route) && /const request = launchRequest\(launchInput, stacks\);/.test(route) && /return n <= 1 \? \{ path: '\/api\/jobs', body: bodies\[0\]! \}/.test(readFileSync(new URL('./launch.ts', import.meta.url), 'utf8')));
   check('a folder with no git moves the launch to (1), and back to what it had', /forced\.current = method;\s*setMethod\('in_place'\);/.test(route) && /setMethod\(back\);/.test(route));
@@ -1358,7 +1358,7 @@ console.log('\n20 · better instructions for the built-in roles (Amendment 126)'
   const every = personasFrom(null);
   check(
     'every preset sends each of its roles the persona\'s system prompt, so every agent in every stack is told how to close',
-    PRESETS.every((p) => toAgentSpecs(p, PERMISSIVE, 5, undefined, {}, {}, {}, undefined, every).every((a) => a.systemPrompt === personaFor(every, a.persona ?? a.role)!.systemPrompt && /^End with: /.test(lastLine(a.systemPrompt ?? '')))),
+    PRESETS.filter((p) => p.id !== ORCHESTRATED_ID).every((p) => toAgentSpecs(p, PERMISSIVE, 5, undefined, {}, {}, {}, undefined, every).every((a) => a.systemPrompt === personaFor(every, a.persona ?? a.role)!.systemPrompt && /^End with: /.test(lastLine(a.systemPrompt ?? '')))),
   );
   check('and a Custom row of a built-in persona does too', toAgentSpecs(toPreset('custom', 'x', [{ role: 'reviewer', brief: '', dependsOnRoles: [] }], every), PERMISSIVE, 5, undefined, {}, {}, {}, undefined, every)[0]!.systemPrompt === sp('reviewer'));
   check('a reading role is still pinned read-only with its new prompt', toAgentSpecs(presetById('full'), PERMISSIVE, 5, undefined, {}, {}, {}, undefined, every).find((a) => a.role === 'reviewer')!.autonomy.disallowedTools.includes('Write'));
@@ -1383,9 +1383,8 @@ console.log('\n21 · orchestrated stacks: one agent runs the others, with the ro
     toAgentSpecs(orchestratedFor(orch, listed), PERMISSIVE, 5, undefined, {}, tiers, {}, undefined, personas, listed);
 
   check('there is a preset "orchestrated pipeline", beside the fixed ones', orch.id === 'orchestrated' && orch.label === 'orchestrated pipeline' && PRESETS.some((p) => p.id === 'full') && PRESETS.some((p) => p.id === 'orchestrated'));
-  check('it is one row, the orchestrator: the architect persona on a strong model', orch.roles.length === 1 && orch.roles[0]!.role === 'orchestrator' && orch.roles[0]!.persona === 'architect' && orch.roles[0]!.model === 'opus' && orch.roles[0]!.orchestrates === true);
+  check('it is one row, the orchestrator on a strong model', orch.roles.length === 1 && orch.roles[0]!.role === 'orchestrator' && orch.roles[0]!.model === 'opus' && orch.roles[0]!.orchestrates === true);
   check('and no other preset has an orchestrator row', PRESETS.filter((p) => p.id !== 'orchestrated').every((p) => !p.orchestrated && p.roles.every((r) => !r.orchestrates)));
-  check('its brief says to run the steps one at a time, send work back and ask', /one role at a time/.test(orch.roles[0]!.brief) && /Send work back/.test(orch.roles[0]!.brief) && /ask the user/.test(orch.roles[0]!.brief));
 
   // The roles it may start, before launch.
   const defaults = defaultListed(every);
@@ -1395,7 +1394,7 @@ console.log('\n21 · orchestrated stacks: one agent runs the others, with the ro
   check('with no personas loaded, the built-ins\' tiers', defaultListed().map((r) => r.tier).join() === 'opus,sonnet,sonnet,sonnet');
 
   const specs = specsFor(defaults);
-  check('one agent is launched: the orchestrator, as the architect', specs.length === 1 && specs[0]!.role === 'orchestrator' && specs[0]!.persona === 'architect' && specs[0]!.systemPrompt === personaFor(every, 'architect')!.systemPrompt);
+  check('the orchestrator launch leaves its lead instructions to the daemon', specs.length === 1 && specs[0]!.role === 'orchestrator' && !specs[0]!.persona && !specs[0]!.systemPrompt && !specs[0]!.brief);
   const o = specs[0]!;
   check('it may start helpers enough for each role once and sent back twice: 4 roles × 3', o.helpers === 12 && o.helpers === helperCapFor(defaults) && o.helpers === pipelineHelperCap(4));
   check('and carries the roles in the launch request', o.helperRoles?.map((r) => r.id).join() === 'developer,validator,reviewer,scribe', JSON.stringify(o.helperRoles?.map((r) => r.id)));
@@ -1492,7 +1491,9 @@ console.log('\n21 · orchestrated stacks: one agent runs the others, with the ro
   check('the list can remove a role, change a tier and add one, and says how work is sent back', /withoutRole\(listed, l\.id\)/.test(picker) && /withTier\(listed, l\.id/.test(picker) && /withRole\(listed, e\.target\.value/.test(picker) && /sendBackWords\(\)/.test(picker));
   check('the role select shows the exact id it runs on, over the tiers, and picking it keeps it (Amendment 155)', /value=\{l\.model \?\? l\.tier\}/.test(picker) && /\{exact && <option value=\{exact\}>\{exact\}<\/option>\}/.test(picker) && /withModel\(listed, l\.id, e\.target\.value\)/.test(picker));
   check('its row note still reads the role as its tier, as Amendment 147 has it', /rowOverrides\(\{ role: l\.id, model: l\.tier, does: '', brief: '' \}, pills, mode, personas\)/.test(picker));
-  check('a stack of one says it is one agent, with no orchestrator', /No role listed, so this launches one architect agent and nothing orchestrates/.test(picker));
+  check('an empty helper list is visible and prevents launching or scheduling the pipeline',
+    picker.includes('No helper roles selected.') && route.includes('Add at least one helper role to launch this pipeline.') &&
+    /const canLaunch =[\s\S]*?pipelineBlocked === null/.test(route) && route.includes('const repeatBlocked = pipelineBlocked ??'));
   check('the words say what the daemon enforces: twice a lane, then it asks', /send a lane's work back/.test(sendBackWords()) && /at most 2 times, then it asks you/.test(sendBackWords()));
 
   // Both themes: the new rules use the measured tokens, and no colour of their own, and no status colour.
@@ -1544,8 +1545,8 @@ console.log('\n23 · a Custom setup can orchestrate, and saves the roles it list
   const every = personasFrom(null);
   const orch = presetById(ORCHESTRATED_ID);
   const defaults = defaultListed(every);
-  const specsOf = (p: Preset, listed: readonly ListedRole[]) =>
-    toAgentSpecs(orchestratedFor(p, listed), PERMISSIVE, 5, undefined, {}, tiersNow, {}, undefined, every, listed);
+  const specsOf = (p: Preset, listed: readonly ListedRole[], picks: Record<string, string> = {}) =>
+    toAgentSpecs(orchestratedFor(p, listed), PERMISSIVE, 5, undefined, picks, tiersNow, {}, undefined, every, listed);
   const custom = (roles: CustomRole[]) => toPreset('custom', 'mine', roles, every);
 
   // One row at a time.
@@ -1564,18 +1565,19 @@ console.log('\n23 · a Custom setup can orchestrate, and saves the roles it list
   check('the rest of the rules keep the field: renaming, moving and removing a row', renameRole(on1, 1, 'builder')[1]!.orchestrates === true && moveRow(on1, 1, 0)[0]!.orchestrates === true && removeRole(on1, 0).find((r) => r.role === 'developer')!.orchestrates === true);
 
   // It becomes an orchestrated stack, launched as the preset is.
-  const asPreset: CustomRole[] = [{ role: 'orchestrator', brief: orch.roles[0]!.brief, dependsOnRoles: [], persona: 'architect', orchestrates: true }];
+  const asPreset: CustomRole[] = [{ role: 'orchestrator', brief: orch.roles[0]!.brief, dependsOnRoles: [], orchestrates: true }];
+  const sameModels = { orchestrator: tiersNow.opus };
   const mine = custom(asPreset);
   check('a Custom setup with a row that orchestrates is an orchestrated stack, and its row orchestrates', mine.orchestrated === true && mine.roles[0]!.orchestrates === true);
   check('without one it is as before: neither field', custom(three).orchestrated === undefined && !JSON.stringify(custom(three)).includes('orchestrat'));
   const fromPreset = specsOf(orch, defaults);
-  const fromCustom = specsOf(mine, defaults);
+  const fromCustom = specsOf(mine, defaults, sameModels);
   check("the launch request from Custom is the preset's, field for field, for the same row and roles", JSON.stringify(fromCustom) === JSON.stringify(fromPreset), JSON.stringify(fromCustom).slice(0, 200));
   const bodyOf = (specs: AgentSpec[]) => JSON.parse(JSON.stringify(launchBody({ projectId: 'p', title: 'Build stack', prompt: 'Build it.', waitForInstructions: false, method: 'worktree', branch: '', preset: 'x', agents: specs, budgetUsd: jobBudgetUsd(5, specs.length, ALL_ON) }))) as { agents: unknown[] };
   check('and so is the body sent to POST /api/jobs', JSON.stringify(bodyOf(fromCustom).agents) === JSON.stringify(bodyOf(fromPreset).agents));
   check('with the helper cap and the roles on that row', fromCustom[0]!.helpers === 12 && fromCustom[0]!.helperRoles?.map((r) => r.id).join() === 'developer,validator,reviewer,scribe');
   const lighter = withTier(withoutRole(defaults, 'scribe'), 'developer', 'haiku');
-  check('an edited list is sent the same way from either', JSON.stringify(specsOf(mine, lighter)) === JSON.stringify(specsOf(orch, lighter)) && specsOf(mine, lighter)[0]!.helpers === 9);
+  check('an edited list is sent the same way from either', JSON.stringify(specsOf(mine, lighter, sameModels)) === JSON.stringify(specsOf(orch, lighter)) && specsOf(mine, lighter, sameModels)[0]!.helpers === 9);
 
   // Beside other rows, only the orchestrating one changes.
   const mixed = custom(on1);
@@ -1624,11 +1626,11 @@ console.log('\n23 · a Custom setup can orchestrate, and saves the roles it list
   check('the list goes under the Custom row that orchestrates, on an engine with helpers', /isCustom\s*\?\s*\(orchestratorRow\(custom\)\?\.role \?\? null\)/.test(route) && /!has\.helpers\s*\?\s*null/.test(route) && /listsRoles && r\.role === listsUnder && \(\s*<Pipeline/.test(route));
   check("the tick is offered only where helpers are, as the preset's list is", /orchestrable=\{has\.helpers\}/.test(route));
   check('saving takes the list, and loading puts it back (the default for one saved before)', /setupOf\(name, custom, ownPicks, listedEdit \?\? defaultListed\(personas\), codexModels\)/.test(route) && /setListedEdit\(s\.listed \? \[\.\.\.s\.listed\] : null\)/.test(route));
-  check("Custom's one-agent note says its own row launches plainly", /alone: `No role listed, so \$\{r\.role\} launches as an ordinary agent and nothing orchestrates/.test(route));
+  check('the pipeline launch guard covers a Custom row that opts into orchestration', route.includes('const pipelineBlocked = ownRows.orchestrated && !stacked'));
   const editor = readFileSync(new URL('./CustomSetup.tsx', import.meta.url), 'utf8');
   check('each Custom row has the tick, which sets one orchestrator through withOrchestrator', /\{orchestrable && \(\s*<label className="sp-corch"/.test(editor) && /onChange=\{\(e\) => onChange\(withOrchestrator\(roles, i, e\.target\.checked\)\)\}/.test(editor) && /checked=\{r\.orchestrates === true\}/.test(editor));
   const picker = readFileSync(new URL('./Pipeline.tsx', import.meta.url), 'utf8');
-  check("the preset's own list component is the one used, its words unchanged without `alone`", /alone \?\? \(/.test(picker) && /No role listed, so this launches one architect agent and nothing orchestrates/.test(picker));
+  check('the shared picker identifies an empty helper list', picker.includes('No helper roles selected.'));
   const css = readFileSync(new URL('./spawn.css', import.meta.url), 'utf8');
   const at = css.indexOf('.sp-corch {');
   const tick = at === -1 ? '' : css.slice(at, css.indexOf('}', at));
@@ -1915,7 +1917,7 @@ console.log('\n29 · "one agent" launches the role and persona you pick, remembe
   const roleRow = readFileSync(new URL('./RoleRow.tsx', import.meta.url), 'utf8');
   check('Spawn shows a RoleRow for one agent, and for no other preset', /\{presetId === SINGLE_ID && \(\s*<div className="sp-single">[\s\S]*?<RoleRow/.test(route) && (route.match(/<RoleRow\b/g) ?? []).length === 1 && /const base = presetId === SINGLE_ID \? singlePreset\(singlePick\) : presetById\(presetId\)/.test(route));
   check('without a brief field, since the prompt is its brief', !/<RoleRow[^>]*onBrief/.test(route.slice(route.indexOf('<RoleRow'), route.indexOf('/>', route.indexOf('<RoleRow')))) && /\{onBrief && \(\s*<textarea/.test(roleRow));
-  check('it reads and writes the project\'s setting, and blocks a launch it cannot run', /useSetting\(projectId \? singleKey\(projectId\) : ''\)/.test(route) && /writeSetting\(singleKey\(projectId\), singleSetting\(next\)\)/.test(route) && /!customBad &&\s*!singleBad &&\s*methodOk/.test(route));
+  check('it reads and writes the project\'s setting, and blocks a launch it cannot run', /useSetting\(projectId \? singleKey\(projectId\) : ''\)/.test(route) && /writeSetting\(singleKey\(projectId\), singleSetting\(next\)\)/.test(route) && /!customBad &&\s*!singleBad &&\s*pipelineBlocked === null &&\s*methodOk/.test(route));
 }
 
 console.log('\n30 · an orchestrated launch starts several stacks from one plan, each told its number (Amendment 181)');

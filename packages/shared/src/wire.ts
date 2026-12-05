@@ -786,6 +786,8 @@ export interface FileContentResponse {
    * tree still listed was a 404, which reads as the viewer being broken.
    */
   deleted?: true;
+  /** A read-only copy from this project branch after the job's worktree disappeared. */
+  fallbackBranch?: string;
 }
 
 export interface WriteFileRequest {
