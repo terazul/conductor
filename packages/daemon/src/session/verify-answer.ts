@@ -611,6 +611,35 @@ async function main(): Promise<void> {
   runs[bulkStart]?.finish();
   await until(() => sup.slots.used === 0);
 
+  console.log('\n7b · setting one Action aside lets independent work continue');
+  // The earlier Needs You fixture gave its Action #15 directly.
+  db.prepare('UPDATE action_numbers SET last = (SELECT MAX(number) FROM action_items WHERE project_id = ?) WHERE project_id = ?')
+    .run(projectId, projectId);
+  const followUpAgent = 'agt_follow_up';
+  agent(followUpAgent, { sdkSessionId: 'sess_follow_up', role: 'developer' });
+  const followUpGroup = addActionGroup(db, projectId, 'Continue ready Actions');
+  const paused = addActionItem(db, followUpGroup.id, { name: 'Decide the rollout window' });
+  const dependent = addActionItem(db, followUpGroup.id, { name: 'Start the rollout', dependencies: [paused.number] });
+  const independent = addActionItem(db, followUpGroup.id, { name: 'Update the glossary' });
+  const followUpStart = runs.length;
+  await send('POST', `${acts}/assign`, { agentId: followUpAgent, groupId: followUpGroup.id });
+  await until(() => runs.length === followUpStart + 1);
+  callTool(followUpAgent, 'action_next', {});
+  const setAside = callTool(followUpAgent, 'action_blocked', { number: paused.number, reason: 'Which rollout window should we use?' });
+  check('the first Action is put aside with its decision', !setAside.isError && getActionItem(db, paused.id)?.status === 'hold');
+  runs[followUpStart]!.finish(false);
+  check('the agent resumes its existing session for the next ready Action without a user message',
+    await until(() => runs[followUpStart + 1]?.prompts.some((p) => p.includes('Call action_next for the next ready Action')) === true) &&
+    runs[followUpStart + 1]?.options.resume === 'sess_follow_up');
+  callTool(followUpAgent, 'action_next', {});
+  check('the independent Action starts while the dependent Action and user decision still wait',
+    getActionItem(db, independent.id)?.status === 'active' && getActionItem(db, dependent.id)?.status === 'assigned' &&
+    (await snapshot()).alerts.some((a) => a.kind === 'action_blocked' && a.actionItemId === paused.id));
+  callTool(followUpAgent, 'action_close', { number: independent.number, summary: 'Updated the glossary.' });
+  runs[followUpStart + 1]!.finish(false);
+  check('there is no further automatic turn when the only remaining work depends on the held Action',
+    await until(() => getAgent(db, followUpAgent)?.status === 'done' && !sup.isBusy(followUpAgent)) && runs.length === followUpStart + 2);
+
   console.log('\n8 · the same adaptive pipeline on Claude and Codex');
   await send('PATCH', '/api/settings', { settings: { 'conductor.slots': '1' } });
   type PipelineTurn = {

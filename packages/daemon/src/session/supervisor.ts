@@ -1540,9 +1540,10 @@ export class Supervisor implements AgentControl {
        * queued and it goes to Needs You as "stopped without handing off". The hold is
        * written before the status event so the alert it raises is there when the event is.
        */
+      const item = action === undefined ? undefined : this.#ownedAction(agent, action);
+      const setAside = item && (item.status === 'hold' || getActionGroup(this.#db, item.groupId)?.held);
       if (turn && successful) {
-        if (turn.outcome?.status === 'complete' || (action !== undefined &&
-            (this.#ownedAction(agent, action)?.status === 'closed' || this.#ownedAction(agent, action)?.blockedReason))) {
+        if (turn.outcome?.status === 'complete' || item?.status === 'closed' || setAside) {
           saveTurnOutcome(this.#db, turn.id, agentId, action, 'complete', turn.outcome?.detail ?? '');
         } else {
           const detail = 'The agent ended without reporting whether it finished or needs a response.';
@@ -1563,6 +1564,15 @@ export class Supervisor implements AgentControl {
         { kind: 'status', status: 'done', ...(held ? { error: HANDOFF_HELD_NOTE } : {}) },
       );
       // Before the roll-up, so a job whose agent is about to go again isn't finished (Amendment 157).
+      if (successful && setAside && agent.sdkSessionId && !this.#resumeWanted.has(agentId) && !this.#halting.has(agent.jobId)) {
+        const next = nextAction(this.#db, agentId, undefined, false);
+        if (next.kind === 'item' && !next.again) {
+          insertScheduled(this.#db, agentId, null,
+            `The previous Action (#${item.number}) is on hold. Call action_next for the next ready Action, do it, and call action_close when it is done.\n\n${ACTION_DECISION_INSTRUCTIONS}`,
+            'done', true);
+          broadcastScheduled(this.#db);
+        }
+      }
       this.#sendWhenDone(agent);
     }
     // Another message of yours waits for a slot (Amendment 168): queued again, before the
