@@ -10,7 +10,7 @@
 
 import { readFileSync } from 'node:fs';
 import type { ActionGroup, ActionItem, Agent } from '@conductor/shared';
-import { actionGroupStatus, alertIsStatus } from '@conductor/shared';
+import { actionDeleteRefusal, actionGroupDeleteRefusal, actionGroupStatus, alertIsStatus } from '@conductor/shared';
 import { addTarget, agentLabelMap, agentName, itemSort, sortItems, blockedWhy, groupBlocked, stalledItem, assignable, canEdit, dropOrder, groupsOf, holdMove, filterItems, pickLabel, pickWith, pickedProjects, progress, togglePick, toldWords } from './actions.js';
 import { navActionId, navId, navTree } from '../shell/navtree.js';
 import { inScope, liveScope } from '../shell/scope.js';
@@ -165,6 +165,16 @@ check('the group filter shows all items or only items with the chosen status',
 check('bulk assignment sends just the selected visible items',
   /const chosen = visible\.filter/.test(scr) && /assign\(project\.id, agentId, \{ itemIds: chosen\.map\(\(item\) => item\.id\) \}\)/.test(scr));
 check('in one call, which the daemon checks whole', /deleteItems\(project\.id, chosen\.map\(\(i\) => i\.id\)\)/.test(scr) && /\/items\/delete`, \{ method: 'POST', body: \{ itemIds \} \}/.test(src('./endpoints.ts')));
+check('active, assigned and held assignments block deletion; closed items keep their attribution',
+  Boolean(actionDeleteRefusal(item(1, 'active'))) && Boolean(actionDeleteRefusal(item(2, 'assigned', 'a1'))) &&
+  Boolean(actionDeleteRefusal(item(3, 'hold', 'a1'))) && !actionDeleteRefusal(item(4, 'closed', 'a1')) && !actionDeleteRefusal(item(5, 'hold')));
+check('a group is protected by its own assignment or a protected child, even on hold',
+  Boolean(actionGroupDeleteRefusal({ ...group('G', []), agentId: 'a1' })) &&
+  Boolean(actionGroupDeleteRefusal(group('G', [item(1, 'active')], true))) && !actionGroupDeleteRefusal(group('G', [item(1, 'closed', 'a1')])));
+check('single, group and bulk deletion all show the guard and disable the button',
+  scr.includes('refusal={deleteRefusal}') && scr.includes('refusal={actionGroupDeleteRefusal(group)}') &&
+  scr.includes('refusal={chosen.map(actionDeleteRefusal)') && scr.includes('disabled={busy || Boolean(refusal)}') &&
+  scr.includes('<span className="ac-quiet ac-delete-reason">{refusal}</span>'));
 
 console.log('\n12 · renaming a group (Action #6)');
 const navSrc = src('../shell/Navigator.tsx');

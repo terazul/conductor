@@ -18,7 +18,9 @@ import {
   ACTION_DESCRIPTION_MAX,
   ACTION_NAME_MAX,
   actionAgentIdle,
+  actionDeleteRefusal,
   actionEditable,
+  actionGroupDeleteRefusal,
   actionGroupStatus,
   type ActionDependencies,
   type ActionGroup,
@@ -257,20 +259,14 @@ export function updateActionGroup(db: Db, id: string, patch: { name?: unknown; h
   return getActionGroup(db, id)!;
 }
 
-/** Gone with its items. Returns the agents that were on it, so they can be told. */
-export function deleteActionGroup(db: Db, id: string): string[] {
-  const g = groupRow(db, id);
+/** Delete a group and its items together, once none of them is assigned or active. */
+export function deleteActionGroup(db: Db, id: string): { name: string; items: number } {
+  const g = getActionGroup(db, id);
   if (!g) throw new ActionError('no such group', 404);
-  const agents = workingAgents(db, itemRows(db, id), g.agent_id);
+  const refusal = actionGroupDeleteRefusal(g);
+  if (refusal) throw new ActionError(refusal, 409);
   db.prepare('DELETE FROM action_groups WHERE id = ?').run(id);
-  return agents;
-}
-
-/** The agents with an active item among these, and the group's own: those a change should reach. */
-function workingAgents(db: Db, items: ItemRow[], groupAgent: string | null): string[] {
-  const ids = new Set(items.filter((i) => i.status === 'active' && i.agent_id).map((i) => i.agent_id!));
-  if (groupAgent) ids.add(groupAgent);
-  return [...ids].filter((a) => agentThere(db, a));
+  return { name: g.name, items: g.items.length };
 }
 
 // ── items ───────────────────────────────────────────────────────────────────
@@ -354,12 +350,19 @@ export function updateActionItem(
   return { item: getActionItem(db, id)!, stopped };
 }
 
-/** Gone. Returns the agent that was working on it, if one was, so it can be told. */
-export function deleteActionItem(db: Db, id: string): string | null {
-  const r = itemRow(db, id);
-  if (!r) throw new ActionError('no such action', 404);
-  db.prepare('DELETE FROM action_items WHERE id = ?').run(id);
-  return r.status === 'active' && agentThere(db, r.agent_id) ? r.agent_id : null;
+/** Validate the full selection before deleting it in one statement. */
+export function deleteActionItems(db: Db, ids: readonly string[]): void {
+  for (const id of ids) {
+    const r = itemRow(db, id);
+    if (!r) throw new ActionError('no such action', 404);
+    const refusal = actionDeleteRefusal({
+      number: r.number,
+      status: r.status,
+      ...(agentThere(db, r.agent_id) ? { agentId: r.agent_id } : {}),
+    });
+    if (refusal) throw new ActionError(refusal, 409);
+  }
+  db.prepare('DELETE FROM action_items WHERE id IN (SELECT value FROM json_each(?))').run(JSON.stringify(ids));
 }
 
 /** The group's items in this order: every one of its items, each once. */
@@ -509,8 +512,8 @@ export function closeAction(db: Db, agentId: string, ref: unknown, summary: unkn
 // ── what every agent can do (Amendment 225) ─────────────────────────────────
 /*
  * Every agent can read its project's Actions, add to them and change them, as you can on the screen,
- * with the same rules: a name, description or priority only while New or Assigned. Deleting and giving
- * work to an agent stay yours.
+ * with the same rules: a name, description or priority only while New or Assigned, and deletion
+ * only when work is neither active nor assigned. Giving work to an agent stays yours.
  */
 
 function projectOf(db: Db, agentId: string): string {
@@ -588,29 +591,22 @@ export function blockAction(db: Db, agentId: string, ref: unknown, reason: unkno
 
 /**
  * `action_delete` (Amendment 233): items of the agent's project, by their #s, deleted as you would on the
- * screen. Every # is checked before any is deleted, so a wrong one deletes nothing. Returns what went and
- * the agents that were working on one, to be told.
+ * screen. Every # is checked before any is deleted, so a missing or protected item deletes nothing.
  */
-export function agentDeleteActions(db: Db, agentId: string, refs: unknown): { deleted: { number: number; name: string }[]; working: string[] } {
+export function agentDeleteActions(db: Db, agentId: string, refs: unknown): { deleted: { number: number; name: string }[] } {
   const list = Array.isArray(refs) ? refs : refs === undefined || refs === null ? [] : [refs];
   if (list.length === 0) throw new ActionError('numbers is the #s of the Actions to delete, like [3, 7]');
   const rows = list.map((ref) => itemByNumber(db, agentId, ref));
   const unique = [...new Map(rows.map((r) => [r.id, r])).values()];
-  const working: string[] = [];
-  for (const r of unique) {
-    const was = deleteActionItem(db, r.id);
-    if (was && was !== agentId && !working.includes(was)) working.push(was);
-  }
-  return { deleted: unique.map((r) => ({ number: r.number, name: r.name })).sort((a, b) => a.number - b.number), working };
+  deleteActionItems(db, unique.map((r) => r.id));
+  return { deleted: unique.map((r) => ({ number: r.number, name: r.name })).sort((a, b) => a.number - b.number) };
 }
 
 /** `action_group_delete` (Amendment 233): a group of the agent's project, by name, with its items. */
-export function agentDeleteGroup(db: Db, agentId: string, rawName: unknown): { name: string; items: number; working: string[] } {
+export function agentDeleteGroup(db: Db, agentId: string, rawName: unknown): ReturnType<typeof deleteActionGroup> {
   const projectId = projectOf(db, agentId);
   const name = actionName(rawName, 'a group name');
   const g = rows<GroupRow>(db.prepare('SELECT * FROM action_groups WHERE project_id = ?').all(projectId)).find((x) => byName.compare(x.name, name) === 0);
   if (!g) throw new ActionError(`there is no group called ${name} in your project`, 404);
-  const items = itemRows(db, g.id).length;
-  const working = deleteActionGroup(db, g.id).filter((a) => a !== agentId);
-  return { name: g.name, items, working };
+  return deleteActionGroup(db, g.id);
 }

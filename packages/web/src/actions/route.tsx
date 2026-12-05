@@ -16,7 +16,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ActionDependencies, ActionGroup, ActionItem, ActionStatus, Agent, Project, ProjectColor } from '@conductor/shared';
-import { ACTION_DESCRIPTION_MAX, ACTION_NAME_MAX, ACTION_STATUSES, actionAgentIdle } from '@conductor/shared';
+import { ACTION_DESCRIPTION_MAX, ACTION_NAME_MAX, ACTION_STATUSES, actionAgentIdle, actionDeleteRefusal, actionGroupDeleteRefusal } from '@conductor/shared';
 import type { ScreenDef } from '../lib/screens.js';
 import { useAgents, useJobs, useProjects } from '../lib/store.js';
 import { useRoute } from '../shell/Navigator.js';
@@ -74,13 +74,19 @@ function Notice({ cmd }: { cmd: CommandHandle }) {
 }
 
 /** A delete that asks once: the button, then "delete? yes · no" in its place. */
-function DeleteButton({ what, busy, onDelete, label = 'delete' }: { what: string; busy: boolean; onDelete: () => void; label?: string }) {
+function DeleteButton({ what, busy, onDelete, label = 'delete', refusal }: { what: string; busy: boolean; onDelete: () => void; label?: string; refusal?: string | null }) {
   const [asking, setAsking] = useState(false);
-  if (!asking) {
+  useEffect(() => {
+    if (refusal) setAsking(false);
+  }, [refusal]);
+  if (!asking || refusal) {
     return (
-      <button type="button" className="ac-btn ac-del" disabled={busy} title={`Delete ${what}`} onClick={() => setAsking(true)}>
-        {label}
-      </button>
+      <>
+        <button type="button" className="ac-btn ac-del" disabled={busy || Boolean(refusal)} title={refusal ?? `Delete ${what}`} onClick={() => setAsking(true)}>
+          {label}
+        </button>
+        {refusal && <span className="ac-quiet ac-delete-reason">{refusal}</span>}
+      </>
     );
   }
   return (
@@ -278,6 +284,7 @@ function ItemRow({
   const [editing, setEditing] = useState(false);
   const who = agentName(labels, item.agentId);
   const move = holdMove(item);
+  const deleteRefusal = actionDeleteRefusal(item);
   const owner = allAgents.find((agent) => agent.id === item.agentId);
   const stalled = stalledItem(item, allAgents);
   const waits = item.status !== 'closed' && item.waitingOn?.length ? item.waitingOn.map((n) => `#${n}`).join(', ') : null;
@@ -374,7 +381,7 @@ function ItemRow({
                 labels={labels}
               />
             )}
-            {item.agentId && item.status !== 'closed' && (
+            {deleteRefusal && (
               <button type="button" className="ac-btn" disabled={cmd.busy} title="Take it back from its agent" onClick={() => void cmd.run('Taking it back', () => unassign(project.id, { itemId: item.id }))}>
                 unassign
               </button>
@@ -394,7 +401,7 @@ function ItemRow({
                 reopen
               </button>
             )}
-            <DeleteButton what={`#${item.number}`} busy={cmd.busy} onDelete={() => void cmd.run('Deleting it', () => deleteItem(project.id, item.id))} />
+            <DeleteButton what={`#${item.number}`} busy={cmd.busy} refusal={deleteRefusal} onDelete={() => void cmd.run('Deleting it', () => deleteItem(project.id, item.id))} />
           </div>
         </div>
       )}
@@ -487,6 +494,7 @@ function GroupPane({ project, group, agents, itemId, sort }: { project: Project;
         <DeleteButton
           what={`${group.name} and its ${group.items.length} item${group.items.length === 1 ? '' : 's'}`}
           busy={cmd.busy}
+          refusal={actionGroupDeleteRefusal(group)}
           onDelete={() => void cmd.run('Deleting the group', () => deleteGroup(project.id, group.id))}
         />
       </div>
@@ -548,6 +556,7 @@ function GroupPane({ project, group, agents, itemId, sort }: { project: Project;
                 what={`${chosen.length} item${chosen.length === 1 ? '' : 's'}: ${chosen.map((i) => `#${i.number}`).join(', ')}`}
                 label={`delete selected (${chosen.length})`}
                 busy={cmd.busy}
+                refusal={chosen.map(actionDeleteRefusal).find((reason) => reason !== null) ?? null}
                 onDelete={() =>
                   void cmd.run('Deleting them', async () => {
                     const r = await deleteItems(project.id, chosen.map((i) => i.id));

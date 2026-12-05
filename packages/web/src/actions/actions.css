@@ -127,6 +127,10 @@
   white-space: nowrap;
 }
 
+.ac-quiet.ac-delete-reason {
+  white-space: normal;
+}
+
 .ac-empty {
   color: var(--ink3);
   padding: 8px;

@@ -3755,6 +3755,8 @@ async function main(): Promise<void> {
     const given = await send<Reply>('POST', `${acts}/assign`, { agentId: 'agt_act', groupId: g!.id });
     const after = given.body.project!.actions!.find((x) => x.id === g!.id)!;
     check('given to an agent: the group is its, and its new items Assigned to it', given.status === 200 && after.agentId === 'agt_act' && after.items.every((i) => i.status === 'assigned' && i.agentId === 'agt_act'), JSON.stringify(after));
+    const refusedGroup = await send<{ error?: string }>('DELETE', `${acts}/groups/${g!.id}`);
+    check('an assigned group cannot be deleted', refusedGroup.status === 409 && /Unassign the group/.test(refusedGroup.body.error ?? '') && (await groups()).find((x) => x.id === g!.id)?.items.length === after.items.length);
     check('an agent that cannot take a message now is told when its turn ends', given.body.told === 'when done' && listScheduled(db).some((m) => m.agentId === 'agt_act' && m.trigger === 'done' && /action_next/.test(m.text)), given.body.told);
     check('one agent per group: another is refused', (await send('POST', `${acts}/assign`, { agentId: 'agt_act2', groupId: g!.id })).status === 409);
     check('an agent that is not the project\'s is refused', (await send('POST', `${acts}/assign`, { agentId: 'agt_nope', groupId: g!.id })).status === 400);
@@ -3773,7 +3775,13 @@ async function main(): Promise<void> {
     check('called again before closing, it gives the same one', /Still active: #\d+ Write the changelog/.test(callTool('agt_act', 'action_next', {}).content[0]!.text));
     const busyAdd = await add('Add a screenshot');
     check('an agent working on one of its Actions is not told of a new one: its next action_next finds it', toldOf('agt_act', /Add a screenshot/) === 0 && busyAdd.body.told === undefined);
-    await send('DELETE', `${acts}/items/${busyAdd.body.project!.actions!.find((x) => x.id === g!.id)!.items.at(-1)!.id}`);
+    const screenshot = busyAdd.body.project!.actions!.find((x) => x.id === g!.id)!.items.at(-1)!;
+    const refusedAssigned = await send<{ error?: string }>('DELETE', `${acts}/items/${screenshot.id}`);
+    const refusedActive = await send<{ error?: string }>('DELETE', `${acts}/items/${now.items[0]!.id}`);
+    check('assigned and active items cannot be deleted, even when the agent has no live turn', refusedAssigned.status === 409 && /is assigned/.test(refusedAssigned.body.error ?? '') &&
+      refusedActive.status === 409 && /is active/.test(refusedActive.body.error ?? '') && getActionItem(db, now.items[0]!.id)?.status === 'active');
+    await send('POST', `${acts}/unassign`, { itemId: screenshot.id });
+    check('an Action can be deleted after it is unassigned', (await send('DELETE', `${acts}/items/${screenshot.id}`)).status === 200 && !getActionItem(db, screenshot.id));
     check('an Active one can no longer be edited', (await send('PATCH', `${acts}/items/${now.items[0]!.id}`, { name: 'renamed' })).status === 409);
     check('a New or Assigned one can', (await send('PATCH', `${acts}/items/${now.items[1]!.id}`, { description: 'git tag v2.1', priority: 1 })).status === 200);
     check('only its agent closes it', callTool('agt_act2', 'action_close', { number: now.items[0]!.number, summary: 'x' }).isError === true);
@@ -3822,6 +3830,9 @@ async function main(): Promise<void> {
     const solo = (await send<Reply>('POST', `${acts}/groups/${auth.id}/items`, { name: 'Rotate the keys' })).body.project!.actions!.find((x) => x.id === auth.id)!.items[0]!;
     const soloGiven = await send<Reply>('POST', `${acts}/assign`, { agentId: 'agt_act2', itemId: solo.id });
     check('one item can be given alone', soloGiven.status === 200 && (await groups()).find((x) => x.id === auth.id)!.items[0]!.agentId === 'agt_act2');
+    const refusedChild = await send<{ error?: string }>('DELETE', `${acts}/groups/${auth.id}`);
+    check('a group without an assignee cannot be deleted while a child is assigned', refusedChild.status === 409 && refusedChild.body.error?.includes(`#${solo.number} is assigned`) === true && !!getActionItem(db, solo.id));
+    check('the agent group deletion tool also protects individually assigned children', callTool('agt_act', 'action_group_delete', { group: auth.name }).isError === true && !!getActionItem(db, solo.id));
     await send('POST', `${acts}/unassign`, { itemId: solo.id });
     check('and taken back, New again', (await groups()).find((x) => x.id === auth.id)!.items[0]!.status === 'new');
     await send('POST', `${acts}/unassign`, { groupId: g!.id });
@@ -3857,6 +3868,7 @@ async function main(): Promise<void> {
     check('action_blocked puts it on hold with its reason, and tells the agent to go on', !blockedSaid.isError && /Call action_next for your next one/.test(blockedSaid.content[0]!.text) && dnsNow()?.status === 'hold' && dnsNow()?.blockedReason === 'Needs an MX record for inbox.example.com.', blockedSaid.content[0]!.text);
     const blockedAlert = () => alerts().list().find((a) => a.kind === 'action_blocked' && a.actionItemId === dns.id);
     check('Needs You has it, saying what it needs', blockedAlert()?.detail === 'Needs an MX record for inbox.example.com.' && blockedAlert()?.agentIds[0] === 'agt_act2' && blockedAlert()?.actionNumber === dns.number);
+    check('a blocked or held Action keeps its deletion guard while assigned', (await send('DELETE', `${acts}/items/${dns.id}`)).status === 409 && dnsNow()?.status === 'hold');
     check('action_next passes it by', !/Point inbox at SES/.test(callTool('agt_act2', 'action_next', {}).content[0]!.text));
     await send('PATCH', `${acts}/items/${dns.id}`, { held: false });
     check('taken off hold, it is no longer blocked: assigned again, its reason and its alert gone', dnsNow()?.status === 'assigned' && dnsNow()?.blockedReason === undefined && blockedAlert() === undefined, JSON.stringify(dnsNow()));
@@ -3884,6 +3896,11 @@ async function main(): Promise<void> {
     const bulkIds = (await bulk()).items.map((i) => i.id);
     const refusedBulk = await send('POST', `${acts}/items/delete`, { itemIds: [bulkIds[0], 'act_nope'] });
     check('deleting several: one not there deletes none', refusedBulk.status === 404 && (await bulk()).items.length === 3);
+    await send('POST', `${acts}/assign`, { agentId: 'agt_act2', itemId: bulkIds[2] });
+    const protectedBulk = await bulk();
+    check('deleting several: one assigned Action protects the whole selection', (await send('POST', `${acts}/items/delete`, { itemIds: [bulkIds[0], bulkIds[2]] })).status === 409 && (await bulk()).items.length === 3);
+    check('the agent deletion tool also checks the whole selection before deleting', callTool('agt_act2', 'action_delete', { numbers: [protectedBulk.items[0]!.number, protectedBulk.items[2]!.number] }).isError === true && (await bulk()).items.length === 3);
+    await send('POST', `${acts}/unassign`, { itemId: bulkIds[2] });
     const goneBulk = await send<Reply & { deleted?: number }>('POST', `${acts}/items/delete`, { itemIds: [bulkIds[0], bulkIds[2]] });
     check('and the ones given go together', goneBulk.status === 200 && goneBulk.body.deleted === 2 && JSON.stringify((await bulk()).items.map((i) => i.name)) === '["b"]');
     check('an empty list is refused', (await send('POST', `${acts}/items/delete`, { itemIds: [] })).status === 400);
@@ -3897,6 +3914,7 @@ async function main(): Promise<void> {
     const fresh = (await add('One more')).body.project!.actions!.find((x) => x.id === g!.id)!.items.at(-1)!;
     check('a deleted item\'s number is never given again', !numbered.includes(fresh.number) && fresh.number > Math.max(...numbered));
     check('another project\'s path cannot reach it', (await send('PATCH', `/api/projects/proj_never/actions/items/${fresh.id}`, { held: true })).status === 404);
+    await send('POST', `${acts}/unassign`, { itemId: dns.id });
     await send('DELETE', `${acts}/groups/${g!.id}`);
     await send('DELETE', `${acts}/groups/${auth.id}`);
     check('a project with none left carries no actions field, as before', !('actions' in getProject(db, pid)!));

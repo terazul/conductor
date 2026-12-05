@@ -147,6 +147,20 @@ export function actionEditable(status: ActionStatus): boolean {
   return status === 'new' || status === 'assigned';
 }
 
+/** A closed Action keeps its agent for attribution. That is no longer an assignment. */
+export function actionDeleteRefusal(item: Pick<ActionItem, 'number' | 'status' | 'agentId'>): string | null {
+  if (item.status === 'active') return `#${item.number} is active. Unassign it or let the agent finish before deleting.`;
+  if (item.status === 'assigned' || (item.status !== 'closed' && item.agentId)) {
+    return `#${item.number} is assigned. Unassign it before deleting.`;
+  }
+  return null;
+}
+
+export function actionGroupDeleteRefusal(group: Pick<ActionGroup, 'agentId' | 'items'>): string | null {
+  if (group.agentId) return 'This group is assigned. Unassign the group before deleting.';
+  return group.items.map(actionDeleteRefusal).find((reason) => reason !== null) ?? null;
+}
+
 /**
  * The keys a project's bar can have (Amendment 210). Each is a `--proj-<key>` token (tokens.css) in
  * both themes. The daemon refuses any other at PATCH /api/projects/:id; the order is auto's order.

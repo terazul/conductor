@@ -206,9 +206,8 @@ export const MCP_TOOLS = [
   {
     name: ACTION_DELETE,
     description:
-      "Delete Actions of this project by their #s, at any status: tidy up closed ones, or remove ones that are no " +
-      'longer wanted, when the user asks or it is plainly right. Every # is checked first; a wrong one deletes nothing. ' +
-      'An agent working on one is told to stop.',
+      "Delete Actions of this project by their #s to tidy up closed ones or remove unassigned, inactive ones " +
+      'when the user asks or it is plainly right. An active, assigned, or missing Action prevents the whole deletion.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -219,7 +218,7 @@ export const MCP_TOOLS = [
   },
   {
     name: ACTION_GROUP_DELETE,
-    description: "Delete a group of this project's Actions, by its name, with every item in it. An agent working on one is told to stop.",
+    description: "Delete a group of this project's Actions, by its name, with every item in it. The group must be unassigned and all its Actions must be inactive and unassigned, or closed.",
     inputSchema: {
       type: 'object',
       properties: { group: { type: 'string', description: 'The group, by name.' } },
