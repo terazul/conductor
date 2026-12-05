@@ -591,6 +591,26 @@ async function main(): Promise<void> {
   for (const r of runs) r.finish();
   await until(() => sup.slots.used === 0);
 
+  const bulkGroup = addActionGroup(db, projectId, 'Bulk assignment');
+  const bulkFirst = addActionItem(db, bulkGroup.id, { name: 'First matching item' });
+  const bulkSecond = addActionItem(db, bulkGroup.id, { name: 'Second matching item' });
+  const bulkOther = addActionItem(db, bulkGroup.id, { name: 'Other status' });
+  await send('PATCH', `${acts}/items/${bulkOther.id}`, { held: true });
+  const refusedBulk = await send('POST', `${acts}/assign`, { agentId: ownerA, itemIds: [bulkFirst.id, bulkOther.id] });
+  check('bulk assignment rolls back if any selected item cannot be assigned',
+    refusedBulk.status === 409 && getActionItem(db, bulkFirst.id)?.status === 'new');
+  const bulkStart = runs.length;
+  const assignedBulk = await send('POST', `${acts}/assign`, { agentId: ownerA, itemIds: [bulkFirst.id, bulkSecond.id] });
+  check('bulk assignment changes only the named items and leaves the default owner alone',
+    assignedBulk.status === 200 && [bulkFirst, bulkSecond].every((item) => getActionItem(db, item.id)?.agentId === ownerA) &&
+    !getActionItem(db, bulkOther.id)?.agentId &&
+    !(await snapshot()).projects.find((p) => p.id === projectId)?.actions?.find((g) => g.id === bulkGroup.id)?.agentId);
+  check('the owner gets one message naming the assigned items',
+    await until(() => runs[bulkStart]?.prompts.some((p) => p.includes(`#${bulkFirst.number}, #${bulkSecond.number}`)) === true) &&
+    runs.length === bulkStart + 1);
+  runs[bulkStart]?.finish();
+  await until(() => sup.slots.used === 0);
+
   console.log('\n8 · the same adaptive pipeline on Claude and Codex');
   type PipelineTurn = {
     prompt: string;

@@ -11,7 +11,7 @@
 import { readFileSync } from 'node:fs';
 import type { ActionGroup, ActionItem, Agent } from '@conductor/shared';
 import { actionGroupStatus, alertIsStatus } from '@conductor/shared';
-import { addTarget, agentLabelMap, agentName, itemSort, sortItems, blockedWhy, groupBlocked, stalledItem, assignable, canEdit, dropOrder, groupsOf, holdMove, pickLabel, pickStatus, pickWith, pickedProjects, progress, togglePick, toldWords } from './actions.js';
+import { addTarget, agentLabelMap, agentName, itemSort, sortItems, blockedWhy, groupBlocked, stalledItem, assignable, canEdit, dropOrder, groupsOf, holdMove, filterItems, pickLabel, pickWith, pickedProjects, progress, togglePick, toldWords } from './actions.js';
 import { navActionId, navId, navTree } from '../shell/navtree.js';
 import { inScope, liveScope } from '../shell/scope.js';
 import { alertTitle } from '../shell/describe.js';
@@ -156,11 +156,14 @@ check('its button takes it off hold, which tells the agent', alertActions(blocke
 console.log('\n11 · deleting several at once (Action #5)');
 const scr = src('./route.tsx');
 check('each item has a box to select it', /className="ac-pickbox"/.test(scr) && /onPick\(e\.target\.checked\)/.test(scr));
-check('select by status, select all, and delete selected (N), which asks first', /setPicked\(pickStatus\(group\.items, status\)\)/.test(scr) && /select all/.test(scr) && /label=\{`delete selected \(\$\{chosen\.length\}\)`\}/.test(scr) && /<DeleteButton[\s\S]{0,200}what=\{`\$\{chosen\.length\} item/.test(scr));
+check('Select all uses the filtered rows, and delete selected asks first', /setPicked\(new Set\(visible\.map\(\(i\) => i\.id\)\)\)/.test(scr) && /select all/.test(scr) && /label=\{`delete selected \(\$\{chosen\.length\}\)`\}/.test(scr) && /<DeleteButton[\s\S]{0,200}what=\{`\$\{chosen\.length\} item/.test(scr));
 const selectable = [item(1, 'new'), item(2, 'assigned'), item(3, 'active'), item(4, 'hold'), item(5, 'closed'), item(6, 'closed')];
-check('status selection picks all matching items in the current group',
-  selectable.slice(0, 4).every((i) => [...pickStatus(selectable, i.status)].join() === i.id) &&
-  [...pickStatus(selectable, 'closed')].join() === 'i5,i6');
+check('the group filter shows all items or only items with the chosen status',
+  filterItems(selectable, null).length === selectable.length &&
+  selectable.slice(0, 4).every((i) => filterItems(selectable, i.status).map((a) => a.id).join() === i.id) &&
+  filterItems(selectable, 'closed').map((i) => i.id).join() === 'i5,i6');
+check('bulk assignment sends just the selected visible items',
+  /const chosen = visible\.filter/.test(scr) && /assign\(project\.id, agentId, \{ itemIds: chosen\.map\(\(item\) => item\.id\) \}\)/.test(scr));
 check('in one call, which the daemon checks whole', /deleteItems\(project\.id, chosen\.map\(\(i\) => i\.id\)\)/.test(scr) && /\/items\/delete`, \{ method: 'POST', body: \{ itemIds \} \}/.test(src('./endpoints.ts')));
 
 console.log('\n12 · renaming a group (Action #6)');
@@ -253,8 +256,8 @@ check('by status: active, assigned, new, hold, closed', sortedIds('status') === 
 check('by priority, P1 first, ties by #', sortedIds('priority') === '2,4,3,1');
 check('a stored sort, or your order for anything else', itemSort('priority') === 'priority' && itemSort('nonsense') === 'order' && itemSort(null) === 'order');
 const r22 = src('./route.tsx');
-check('the menu is in the head, kept as a setting, and both views use it', /aria-label="sort the items"/.test(r22) && /writeSetting\(ACTIONS_SORT_KEY, e\.target\.value === 'order' \? null : e\.target\.value\)/.test(r22) && /sortItems\(group\.items, sort\)/.test(r22) && /sortItems\(g\.items, sort\)/.test(r22));
-check('dragging only in your order, the grip shown only then', /canDrag=\{sort === 'order'\}/.test(r22) && /draggable=\{canDrag && !editing\}/.test(r22) && /\{canDrag && \(\s*<span className="ac-grip"/.test(r22));
+check('the menu is in the head, kept as a setting, and both views use it', /aria-label="sort the items"/.test(r22) && /writeSetting\(ACTIONS_SORT_KEY, e\.target\.value === 'order' \? null : e\.target\.value\)/.test(r22) && /sortItems\(visible, sort\)/.test(r22) && /sortItems\(g\.items, sort\)/.test(r22));
+check('dragging only in unfiltered manual order, with the grip shown only then', /const canDrag = sort === 'order' && status === null/.test(r22) && /canDrag=\{canDrag\}/.test(r22) && /draggable=\{canDrag && !editing\}/.test(r22) && /\{canDrag && \(\s*<span className="ac-grip"/.test(r22));
 
 console.log(
   failures === 0

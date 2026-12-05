@@ -32,7 +32,7 @@ export const reopenItem = (projectId: string, itemId: string): Sent =>
 export const assign = (
   projectId: string,
   agentId: string,
-  target: { groupId: string } | { itemId: string },
+  target: { groupId: string } | { itemId: string } | { itemIds: string[] },
 ): Promise<{ project: Project; told: 'sent' | 'when done' | 'not told'; detail?: string }> =>
   api(`${base(projectId)}/assign`, { method: 'POST', body: { agentId, ...target } });
 export const unassign = (projectId: string, target: { groupId: string } | { itemId: string }): Sent =>
