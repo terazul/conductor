@@ -3161,7 +3161,7 @@ await (async () => {
   check(
     "the Agent screen shuts the box for a helper, and keeps the composer for anyone else",
     /const lockOf = lockedBy\(agent, agents, unlocked\);/.test(screen) &&
-      /<TermPanel agent=\{agent\} \/> : lockOf \? \(\s*<HelperLock orchestrator=\{lockOf\} onOpen=\{\(\) => openAgent\(lockOf\)\} onUnlock=\{\(\) => setUnlocked\(agent\.id\)\} \/>\s*\) : \(\s*<Composer agent=\{agent\} \/>/.test(screen),
+      /<TermPanel agent=\{agent\} \/> : bottomTab === 'setup' \? <AgentSetup key=\{agent\.id\} agent=\{agent\} \/> : lockOf \? \(\s*<HelperLock orchestrator=\{lockOf\} onOpen=\{\(\) => openAgent\(lockOf\)\} onUnlock=\{\(\) => setUnlocked\(agent\.id\)\} \/>\s*\) : \(\s*<Composer agent=\{agent\} \/>/.test(screen),
   );
   check('…open goes to the orchestrator, unlock to this helper', /onOpen=\{\(\) => openAgent\(lockOf\)\}/.test(screen) && /onUnlock=\{\(\) => setUnlocked\(agent\.id\)\}/.test(screen));
   check(

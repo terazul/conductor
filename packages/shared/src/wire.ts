@@ -434,6 +434,12 @@ export interface HelperRole {
   tiers?: Partial<Record<ModelTier, string>>;
 }
 
+export interface HelperSetup {
+  helpers: number;
+  helperModel: string | null;
+  helperRoles: HelperRole[];
+}
+
 export const HELPERS_MAX = 8;
 
 /** What GET /api/providers says about each engine (Amendment 74). */

@@ -21,6 +21,7 @@ import { explain, folderPresent, type Notice } from '../lib/errors.js';
 import type {
   Agent,
   HandOffRequest,
+  HelperSetup,
   Job,
   PauseAgentRequest,
   PauseAgentResponse,
@@ -182,6 +183,14 @@ export function setAutonomy(agentId: string, body: SetAutonomyRequest): Promise<
 /** This can reach a live run too — `appliesTo` says whether it did. */
 export function setModel(agentId: string, body: SetModelRequest): Promise<SetModelResponse> {
   return api(agentPath(agentId, 'model'), { method: 'POST', body });
+}
+
+export function getHelperSetup(agentId: string): Promise<HelperSetup> {
+  return api(agentPath(agentId, 'helper-setup'));
+}
+
+export function saveHelperSetup(agentId: string, setup: HelperSetup): Promise<HelperSetup> {
+  return api(agentPath(agentId, 'helper-setup'), { method: 'PUT', body: setup });
 }
 
 /** The name its row and tab show, or null for none, so it reads as its role again (Amendment 184). */

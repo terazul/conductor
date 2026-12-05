@@ -2684,3 +2684,47 @@ a.ag-files-p:focus-visible {
   border-style: dashed;
 }
 
+
+.ag-setup {
+  height: 100%;
+  overflow: auto;
+  padding: 10px;
+  font-size: var(--fs-sm);
+}
+
+.ag-setup-section {
+  margin-top: 12px;
+}
+
+.ag-setup-section h3,
+.ag-setup-section p {
+  margin: 0 0 6px;
+}
+
+.ag-setup-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.ag-setup-row input,
+.ag-setup-brief textarea {
+  max-width: 100%;
+  font: inherit;
+  padding: 3px 6px;
+  color: var(--ink);
+  background: var(--well);
+  border: 1px solid var(--line2);
+  border-radius: 5px;
+}
+
+.ag-setup-row input[type='number'] {
+  width: 5em;
+}
+
+.ag-setup-brief {
+  display: grid;
+  gap: 4px;
+}

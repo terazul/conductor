@@ -37,6 +37,7 @@ import type {
   CreateJobRequest,
   CreateJobResponse,
   Decision,
+  HelperSetup,
   Question,
   Job,
   Project,
@@ -151,6 +152,7 @@ import {
   getHelperModel,
   getHelperRole,
   getHelperRoles,
+  setHelperSetup,
   startedInLane,
   markReported,
   setAgentDependsOn,
@@ -1156,11 +1158,16 @@ export class Supervisor implements AgentControl {
     this.#pushEntities({ agents: [getAgent(this.#db, agentId)!] });
   }
 
-  #personaScope(agentId: string, job: Job): { systemPrompt?: string; skills?: string[] } {
-    const persona = currentPersona(getAgentPersona(this.#db, agentId));
+  #personaScope(agent: Agent, job: Job, resuming: boolean): { systemPrompt?: string; skills?: string[] } {
+    const persona = currentPersona(getAgentPersona(this.#db, agent.id));
+    const roles = resuming ? this.#rolesScope(agent).roles : undefined;
+    const helperCap = agent.helperCap ?? 0;
     const push = job.isolation === 'worktree' && jobWhenDone(agentsForJob(this.#db, job.id)).push;
     const systemPrompt = [
       persona.systemPrompt,
+      resuming && helperCap > 0 && (roles
+        ? pipelineSection(agent.role, helperCap, roles, SEND_BACKS_MAX)
+        : orchestratorSection(agent.role, helperCap)),
       push && 'When done → push is enabled for this job. Conductor will push to origin after the whole job finishes ' +
         'and any earlier enabled steps succeed. Leave the push to Conductor and finish your turn without calling ' +
         'github_push or git push, unless the user separately asks for a push before the job finishes.',
@@ -1287,7 +1294,7 @@ export class Supervisor implements AgentControl {
         autonomy: this.#autonomyFor(agentId),
         spentUsd: agent.costUsd,
         // Its persona as it is now in Settings, its launch copy if that's gone (Amendment 178).
-        ...this.#personaScope(agentId, job),
+        ...this.#personaScope(agent, job, resumeFrom != null),
       });
       this.#runners.set(agentId, runner);
 
@@ -3116,7 +3123,7 @@ export class Supervisor implements AgentControl {
         autonomy: this.#autonomyFor(agentId),
         spentUsd: agent.costUsd,
         // Its persona as it is now in Settings, its launch copy if that's gone (Amendment 178).
-        ...this.#personaScope(agentId, job),
+        ...this.#personaScope(agent, job, resume !== null),
       });
       this.#runners.set(agentId, runner);
 
@@ -3174,6 +3181,14 @@ export class Supervisor implements AgentControl {
       console.error(`[supervisor] ${agentId} could not take its autonomy live`, err);
       return 'next run';
     }
+  }
+
+  updateHelperSetup(agentId: string, setup: HelperSetup): void {
+    const agent = getAgent(this.#db, agentId);
+    if (!agent || agent.parentId || agent.status === 'stopped') throw new Error('This agent cannot start helpers.');
+    if (this.isBusy(agentId)) throw new Error('Pause the agent or let its current turn finish before saving helper changes.');
+    setHelperSetup(this.#db, agentId, setup);
+    this.#pushEntities({ agents: [getAgent(this.#db, agentId)!] });
   }
 
   /**
