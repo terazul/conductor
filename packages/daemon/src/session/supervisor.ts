@@ -2160,12 +2160,10 @@ export class Supervisor implements AgentControl {
     return blocked;
   }
 
-  /** `action_delete` (Amendment 233): items deleted by an agent; another working on one is told to stop. */
+  /** `action_delete` (Amendment 233): unassigned, inactive items deleted by an agent. */
   actionDelete(agentId: string, refs: unknown): ReturnType<typeof agentDeleteActions> {
     const done = agentDeleteActions(this.#db, agentId, refs);
     this.#pushActions(agentId);
-    const which = done.deleted.map((d) => `#${d.number}`).join(', ');
-    this.tellActions(done.working, `The Action you were working on (${which}) was deleted. Stop working on it; call action_next for what is left, if anything.`);
     return done;
   }
 
@@ -2173,7 +2171,6 @@ export class Supervisor implements AgentControl {
   actionGroupDelete(agentId: string, group: unknown): ReturnType<typeof agentDeleteGroup> {
     const done = agentDeleteGroup(this.#db, agentId, group);
     this.#pushActions(agentId);
-    this.tellActions(done.working, `The Action group ${done.name} was deleted. Stop working on it; call action_next for what is left, if anything.`);
     return done;
   }
 

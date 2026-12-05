@@ -79,7 +79,7 @@ import {
   addActionItem,
   assignActions,
   deleteActionGroup,
-  deleteActionItem,
+  deleteActionItems,
   getActionGroup,
   getActionItem,
   orderActionItems,
@@ -830,7 +830,7 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
   app.delete<Gid>('/api/projects/:projectId/actions/groups/:groupId', async (req, reply) =>
     acting(reply, req.params.projectId, () => {
       const g = groupIn(req.params.projectId, req.params.groupId);
-      stop(deleteActionGroup(db, g.id), `The user deleted the Action group ${g.name}.`);
+      deleteActionGroup(db, g.id);
       return { project: sendProject(req.params.projectId) };
     }),
   );
@@ -870,14 +870,13 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
   app.delete<Iid>('/api/projects/:projectId/actions/items/:itemId', async (req, reply) =>
     acting(reply, req.params.projectId, () => {
       const i = itemIn(req.params.projectId, req.params.itemId);
-      const was = deleteActionItem(db, i.id);
-      if (was) stop([was], `The user deleted #${i.number} ${i.name}.`);
+      deleteActionItems(db, [i.id]);
       return { project: sendProject(req.params.projectId) };
     }),
   );
   /**
    * Several items deleted at once (Action #5): `{ itemIds }`, all of this project's. Every one is checked
-   * before any goes, so one that isn't there deletes nothing. An agent working on one is told to stop.
+   * before any goes, so a missing, active or assigned Action prevents the whole deletion.
    */
   app.post<Pid>('/api/projects/:projectId/actions/items/delete', async (req, reply) =>
     acting(reply, req.params.projectId, () => {
@@ -886,10 +885,7 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
         throw new ActionError('itemIds is the ids of the Actions to delete, at least one');
       }
       const items = [...new Set(ids as string[])].map((id) => itemIn(req.params.projectId, id));
-      for (const i of items) {
-        const was = deleteActionItem(db, i.id);
-        if (was) stop([was], `The user deleted #${i.number} ${i.name}.`);
-      }
+      deleteActionItems(db, items.map((i) => i.id));
       return { deleted: items.length, project: sendProject(req.params.projectId) };
     }),
   );
