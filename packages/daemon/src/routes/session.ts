@@ -26,6 +26,7 @@ import type {
   FolderRefusalBody,
   HandOffRequest,
   HelperRole,
+  HelperSetup,
   Isolation,
   ModelTier,
   PendingRequest,
@@ -60,6 +61,8 @@ import { catalog, providerModelRefusal, providerModels, refusal } from '../sessi
 import {
   getAgent,
   getAgentProvider,
+  getHelperModel,
+  getHelperRoles,
   getJob,
   getProject,
   listAgents,
@@ -308,6 +311,31 @@ function parseHelperRoles(owner: string, provider: ProviderId, raw: unknown): He
   return out;
 }
 
+function parseHelperSetup(role: string, provider: ProviderId, e: Record<string, unknown>): HelperSetup {
+  const helperRoles = parseHelperRoles(role, provider, e['helperRoles']);
+  const helpers = e['helpers'] ?? 0;
+  const helpersMax =
+    helperRoles.length > 0 ? Math.max(pipelineHelperCap(helperRoles.length), PIPELINE_HELPERS_MAX) : HELPERS_MAX;
+  if (typeof helpers !== 'number' || !Number.isInteger(helpers) || helpers < 0 || helpers > helpersMax) {
+    throw new Error(`agent ${role}: helpers is a whole number from 0 to ${helpersMax}`);
+  }
+  if (helperRoles.length > 0 && helpers === 0) {
+    throw new Error(`agent ${role}: helperRoles are the roles it may start, so helpers must be above 0`);
+  }
+  // The model its plain helpers run on (Amendment 228): a second model of its engine, checked with its list.
+  const rawHelperModel = e['helperModel'];
+  if (rawHelperModel !== undefined && rawHelperModel !== null && typeof rawHelperModel !== 'string') {
+    throw new Error(`agent ${role}: helperModel is a model id`);
+  }
+  const helperModel = typeof rawHelperModel === 'string' ? rawHelperModel.trim() : '';
+  if (helperModel && helpers === 0) throw new Error(`agent ${role}: helperModel is for its helpers, so helpers must be above 0`);
+  if (helperModel && helperRoles.length > 0) throw new Error(`agent ${role}: an orchestrated stack's helpers run on their roles' models, so leave helperModel out`);
+  // Claude's is checked against Claude's list here; another engine's in checkProviderModels.
+  const helperRefused = helperModel && provider === 'claude' ? refusal(helperModel) : null;
+  if (helperRefused) throw new Error(`agent ${role}, its helpers' model: ${helperRefused}`);
+  return { helpers, helperModel: helperModel || null, helperRoles };
+}
+
 /**
  * One agent's spec, checked as a launch checks each of its agents: what Spawn sends, and
  * what `POST /api/jobs/:jobId/agents` adds to a running job (Amendment 89). Its
@@ -334,27 +362,7 @@ function parseAgentSpec(entry: unknown): AgentSpec {
   // are counted in all, send-backs included. Spawn sends the roles times the starts each may have
   // unless you chose another number, up to PIPELINE_HELPERS_MAX (Amendment 151): a plan of many
   // lanes starts one role many times.
-  const helperRoles = parseHelperRoles(role, provider, e['helperRoles']);
-  const helpers = e['helpers'] ?? 0;
-  const helpersMax =
-    helperRoles.length > 0 ? Math.max(pipelineHelperCap(helperRoles.length), PIPELINE_HELPERS_MAX) : HELPERS_MAX;
-  if (typeof helpers !== 'number' || !Number.isInteger(helpers) || helpers < 0 || helpers > helpersMax) {
-    throw new Error(`agent ${role}: helpers is a whole number from 0 to ${helpersMax}`);
-  }
-  if (helperRoles.length > 0 && helpers === 0) {
-    throw new Error(`agent ${role}: helperRoles are the roles it may start, so helpers must be above 0`);
-  }
-  // The model its plain helpers run on (Amendment 228): a second model of its engine, checked with its list.
-  const rawHelperModel = e['helperModel'];
-  if (rawHelperModel !== undefined && rawHelperModel !== null && typeof rawHelperModel !== 'string') {
-    throw new Error(`agent ${role}: helperModel is a model id`);
-  }
-  const helperModel = typeof rawHelperModel === 'string' ? rawHelperModel.trim() : '';
-  if (helperModel && helpers === 0) throw new Error(`agent ${role}: helperModel is for its helpers, so helpers must be above 0`);
-  if (helperModel && helperRoles.length > 0) throw new Error(`agent ${role}: an orchestrated stack's helpers run on their roles' models, so leave helperModel out`);
-  // Claude's is checked against Claude's list here; another engine's in checkProviderModels.
-  const helperRefused = helperModel && provider === 'claude' ? refusal(helperModel) : null;
-  if (helperRefused) throw new Error(`agent ${role}, its helpers' model: ${helperRefused}`);
+  const { helpers, helperModel, helperRoles } = parseHelperSetup(role, provider, e);
   let autonomy: Autonomy;
   try {
     autonomy = autonomyFor(provider, e['autonomy']);
@@ -1349,6 +1357,48 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
       return reply.send({ agents: await sup.terminateJob(req.params.jobId) });
     } catch (err) {
       return fail(reply, 500, 'could not terminate the job', String(err));
+    }
+  });
+
+  app.get<{ Params: { agentId: string } }>('/api/agents/:agentId/helper-setup', async (req, reply) => {
+    const agent = getAgent(db, req.params.agentId);
+    if (!agent) return fail(reply, 404, 'no such agent');
+    return {
+      helpers: agent.helperCap ?? 0,
+      helperModel: getHelperModel(db, agent.id),
+      helperRoles: getHelperRoles(db, agent.id),
+    } satisfies HelperSetup;
+  });
+
+  app.put<{ Params: { agentId: string } }>('/api/agents/:agentId/helper-setup', async (req, reply) => {
+    const agent = getAgent(db, req.params.agentId);
+    if (!agent) return fail(reply, 404, 'no such agent');
+    const provider = getAgentProvider(db, agent.id);
+    if (agent.parentId || agent.status === 'stopped' || !backendFor(provider)?.capabilities.helperTools) {
+      return fail(reply, 409, 'this agent cannot start helpers');
+    }
+    let setup: HelperSetup;
+    try {
+      const body = asRecord(req.body);
+      if (typeof body.helpers !== 'number' || !Array.isArray(body.helperRoles)) {
+        throw new Error('Send the helper limit and the complete list of helper roles.');
+      }
+      setup = parseHelperSetup(agent.role, provider, body);
+      if (provider !== 'claude' && setup.helpers > 0) {
+        const list = await providerModels(provider, backendFor(provider));
+        for (const model of [setup.helperModel, ...setup.helperRoles.map((role) => role.model)]) {
+          const why = model && providerModelRefusal(list, model);
+          if (why) throw new Error(why);
+        }
+      }
+    } catch (err) {
+      return fail(reply, 400, 'invalid helper setup', (err as Error).message);
+    }
+    try {
+      sup.updateHelperSetup(agent.id, setup);
+      return setup;
+    } catch (err) {
+      return fail(reply, 409, 'could not change helper setup', (err as Error).message);
     }
   });
 

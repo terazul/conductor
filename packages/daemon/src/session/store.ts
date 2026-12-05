@@ -18,6 +18,7 @@ import type {
   DaySpend,
   DecisionSummary,
   HelperRole,
+  HelperSetup,
   Isolation,
   Job,
   MonthCorrection,
@@ -620,20 +621,21 @@ function pipelineRolesField(raw: string | null | undefined): { pipelineRoles?: s
   return ids.length > 0 ? { pipelineRoles: ids } : {};
 }
 
-/**
- * The roles an orchestrator may start, as it was launched with them (Amendment 128): each with
- * the prompt, rope and model a helper of that role runs with. Empty for an ordinary agent and
- * for an ordinary orchestrator, whose helpers have no role.
- */
 /** The model an orchestrator's plain helpers run on (Amendment 228), or null for its own. */
 export function getHelperModel(db: Db, id: string): string | null {
   const r = row<{ helper_model: string | null }>(db.prepare('SELECT helper_model FROM agents WHERE id = ?').get(id));
   return r?.helper_model ?? null;
 }
 
+/** The ordered roles an orchestrator may start, each with its prompt, rope and model. */
 export function getHelperRoles(db: Db, id: string): HelperRole[] {
   const r = row<Pick<AgentRow, 'helper_roles'>>(db.prepare('SELECT helper_roles FROM agents WHERE id = ?').get(id));
   return pipelineRolesOf(r?.helper_roles);
+}
+
+export function setHelperSetup(db: Db, id: string, setup: HelperSetup): void {
+  db.prepare('UPDATE agents SET helper_cap = ?, helper_model = ?, helper_roles = ? WHERE id = ?')
+    .run(setup.helpers, setup.helperModel, setup.helperRoles.length ? JSON.stringify(setup.helperRoles) : null, id);
 }
 
 /** The listed role a helper was started as, or null (Amendment 128). */

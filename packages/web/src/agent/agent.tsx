@@ -39,6 +39,7 @@ import {
 import { ActionLookup, Transcript, buildTranscript, replyKeys, replyStates, startFoldedKeys, type ActionDetail } from './transcript.js';
 import { ReadAllButton, toTick } from './readall.js';
 import { Composer } from './composer.js';
+import { AgentSetup } from './AgentSetup.js';
 import { HelperLock, lockedBy } from './HelperLock.js';
 import { projClass, projectColors } from '../lib/projectColor.js';
 import { Inspector } from './inspector.js';
@@ -490,8 +491,9 @@ export function AgentScreen() {
    */
   const details = useSetting(DETAILS_KEY) !== 'hidden';
   // Reply or terminal, in the bottom panel (Amendment 58). Remembered like the rest.
-  const bottomTab = useSetting('conductor.agentBottom') === 'terminal' ? 'terminal' : 'reply';
-  const setBottomTab = (t: 'reply' | 'terminal'): void => writeSetting('conductor.agentBottom', t === 'reply' ? null : t);
+  const savedTab = useSetting('conductor.agentBottom');
+  const bottomTab = savedTab === 'terminal' || savedTab === 'setup' ? savedTab : 'reply';
+  const setBottomTab = (t: 'reply' | 'terminal' | 'setup'): void => writeSetting('conductor.agentBottom', t === 'reply' ? null : t);
   const setDetails = (next: boolean | ((d: boolean) => boolean)): void => {
     // Read now, not from this render: the `i` key's listener outlives the render it saw.
     const v = typeof next === 'function' ? next(readSetting(DETAILS_KEY) !== 'hidden') : next;
@@ -979,15 +981,18 @@ export function AgentScreen() {
 
         {/* Reply, or a terminal in this agent's folder (Amendments 58, 112). */}
         <div className="ag-bottom-tabs" role="tablist">
-          <button type="button" role="tab" className="ag-bottom-tab" aria-selected={bottomTab !== 'terminal'} onClick={() => setBottomTab('reply')}>
+          <button type="button" role="tab" className="ag-bottom-tab" aria-selected={bottomTab === 'reply'} onClick={() => setBottomTab('reply')}>
             reply
           </button>
           <button type="button" role="tab" className="ag-bottom-tab" aria-selected={bottomTab === 'terminal'} onClick={() => setBottomTab('terminal')}>
             ›_ terminal
           </button>
+          <button type="button" role="tab" className="ag-bottom-tab" aria-selected={bottomTab === 'setup'} onClick={() => setBottomTab('setup')}>
+            setup
+          </button>
         </div>
         <div className="ag-composer-wrap" style={{ height: `${composerH}px` }}>
-          {bottomTab === 'terminal' ? <TermPanel agent={agent} /> : lockOf ? (
+          {bottomTab === 'terminal' ? <TermPanel agent={agent} /> : bottomTab === 'setup' ? <AgentSetup key={agent.id} agent={agent} /> : lockOf ? (
             <HelperLock orchestrator={lockOf} onOpen={() => openAgent(lockOf)} onUnlock={() => setUnlocked(agent.id)} />
           ) : (
             <Composer agent={agent} />

@@ -19,7 +19,7 @@ import { Alerts } from './alerts.js';
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BUILT_IN_PERSONAS, PERSONAS_KEY, WRITE_TOOLS, withPersona, type ActionItem, type Snapshot } from '@conductor/shared';
+import { BUILT_IN_PERSONAS, PERSONAS_KEY, WRITE_TOOLS, withPersona, type ActionItem, type HelperSetup, type Snapshot } from '@conductor/shared';
 import type { Options, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { build } from '../index.js';
 import { eventLog } from '../eventlog.js';
@@ -748,6 +748,12 @@ async function main(): Promise<void> {
           'POST', `/mcp/agents/${lead}`, { jsonrpc: '2.0', id: 1, method, params },
         );
       let head = await next(lead);
+      const setupPath = `/api/agents/${lead}/helper-setup`;
+      const initialSetup = await send<HelperSetup>('GET', setupPath);
+      check(`${provider}: the setup editor reads the launched roles`, initialSetup.status === 200 &&
+        initialSetup.body.helperRoles.map((role) => role.id).join() === workerRoles.join());
+      check(`${provider}: the orchestrator cannot be reconfigured during an active turn`,
+        (await send('PUT', setupPath, { ...initialSetup.body, helpers: 10 })).status === 409);
       const schema = (await mcp('tools/list')).body.result.tools?.find((t) => t.name === 'start_helper');
       const dispatch = (role: string, task: string) => mcp('tools/call', { name: 'start_helper', arguments: { role, task, name: 'legend' } });
       check(`${provider}: the lead uses its model and sees the objective and ordered role list`,
@@ -788,7 +794,38 @@ async function main(): Promise<void> {
           head.prompt.includes(step.result) && (!step.status || head.prompt.includes('failed, so it may not have finished')));
       }
       head.finish();
-      check(`${provider}: the lead completes after review`, await until(() => getAgent(db, lead)?.status === 'done'));
+      check(`${provider}: the lead completes after review`, await until(() => getAgent(db, lead)?.status === 'done' && !supervisor().isBusy(lead)));
+      const helperRoles = [
+        initialSetup.body.helperRoles.find((role) => role.id === 'reviewer')!,
+        { ...initialSetup.body.helperRoles.find((role) => role.id === 'developer')!, model: leadModel, brief: 'Update the legend for the next release.' },
+      ];
+      const previousHelpers = helpersOf(db, lead);
+      const revised = await send<HelperSetup>('PUT', setupPath, { helpers: 8, helperModel: null, helperRoles });
+      const saved = await send<HelperSetup>('GET', setupPath);
+      check(`${provider}: saving persists the helper limit, role order, model and brief`, revised.status === 200 &&
+        saved.body.helpers === 8 && saved.body.helperRoles.map((role) => role.id).join() === 'reviewer,developer' &&
+        saved.body.helperRoles[1]?.model === leadModel && saved.body.helperRoles[1]?.brief === helperRoles[1]?.brief);
+      check(`${provider}: existing helpers keep their models when the role changes`, previousHelpers.length === steps.length &&
+        previousHelpers.every((helper) => getAgent(db, helper.id)?.model === helper.model));
+
+      await send('POST', `/api/agents/${lead}/message`, { text: 'Update the legend for the next release.' });
+      head = await next(lead, head);
+      const updatedSchema = (await mcp('tools/list')).body.result.tools?.find((t) => t.name === 'start_helper');
+      check(`${provider}: the resumed lead sees the new order in its instructions and helper tool`,
+        String(head.persona).includes('reviewer') && String(head.persona).includes('developer') &&
+        !String(head.persona).includes('validator') && updatedSchema?.inputSchema.properties.role.enum.join() === 'reviewer,developer');
+      check(`${provider}: a removed role cannot be started`, !!(await dispatch('validator', 'Validate the release.')).body.result.isError);
+      const starter = await dispatch('developer', 'Update the release.');
+      if (starter.body.result.isError) throw new Error(`Could not start reconfigured ${provider} developer`);
+      const helper = helpersOf(db, lead).at(-1)!;
+      head.finish();
+      const worker = await next(helper.id);
+      check(`${provider}: a new helper uses the model and brief from the edited setup`,
+        worker.model === leadModel && worker.prompt.includes(helperRoles[1]!.brief!));
+      worker.say('The release legend is updated.');
+      worker.finish();
+      (await next(lead, head)).finish();
+      await until(() => !supervisor().isBusy(lead));
     }
   } finally {
     codexRuntime.client = originalCodexClient;

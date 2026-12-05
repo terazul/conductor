@@ -451,6 +451,12 @@ from nothing, so a new task can use its whole allowance and the lane names (`dev
 free again. The project's spend keeps what they spent; the job's budget, as after any Remove,
 counts only the agents it still has.
 
+**Edit a launched agent.** Open its Agent tab and choose **setup** beside **reply** and
+**terminal**. You can change the agent's model and the model of each existing helper.
+**Future helpers** lets you edit the helper limit, add or remove permitted roles,
+reorder them, and change their models and briefs. Save after the orchestrator's
+current turn finishes or after pausing it. The saved list applies to future helpers.
+
 **An orchestrated pipeline.** The other presets fix the order before you launch and have each
 agent judge its own work and hand it on (`hand_off`). **orchestrated pipeline** is the other
 kind: one agent, the **orchestrator** (the architect persona), judges each result and decides which listed role runs next. Pick it beside the fixed ones, and keep the fixed ones for work
