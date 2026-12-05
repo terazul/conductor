@@ -50,7 +50,7 @@ import { codexAutonomyProblem, codexUnavailable } from '../session/backends/code
 import { backendFor, providerRefusal } from '../session/backends/index.js';
 import { arbiter, initArbiter } from '../arbiter/index.js';
 import { initScheduler, scheduler, timeProblem, userPauseNote } from '../session/schedule.js';
-import { openDb } from '../db/index.js';
+import { openDb, tx } from '../db/index.js';
 import { eventLog } from '../eventlog.js';
 import { hub } from '../hub.js';
 import { alerts, initAlerts } from '../session/alerts.js';
@@ -926,10 +926,25 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
   };
   app.post<Pid>('/api/projects/:projectId/actions/assign', async (req, reply) =>
     acting(reply, req.params.projectId, () => {
-      const body = (req.body ?? {}) as { agentId?: unknown; groupId?: unknown; itemId?: unknown };
+      const body = (req.body ?? {}) as { agentId?: unknown; groupId?: unknown; itemId?: unknown; itemIds?: unknown };
       const agent = typeof body.agentId === 'string' ? getAgent(db, body.agentId) : undefined;
       if (!agent || agent.projectId !== req.params.projectId) throw new ActionError('an Action is given to an agent of its own project');
       if (agent.status === 'stopped') throw new ActionError(`${agent.role} was stopped: it cannot take work`, 409);
+      if (body.itemIds !== undefined) {
+        const ids = body.itemIds;
+        if (body.groupId !== undefined || body.itemId !== undefined || !Array.isArray(ids) || ids.length === 0 ||
+            !ids.every((id): id is string => typeof id === 'string')) {
+          throw new ActionError('send itemIds alone as a nonempty list of Action ids');
+        }
+        const items = [...new Set(ids)].map((id) => itemIn(req.params.projectId, id));
+        tx(db, () => {
+          for (const item of items) assignActions(db, agent.id, { itemId: item.id });
+        });
+        const ready = items.some((item) => !getActionGroup(db, item.groupId)?.held && !item.waitingOn?.length);
+        const numbers = items.map((item) => `#${item.number}`).join(', ');
+        const text = `The user gave you these Actions: ${numbers}. Call action_next, complete each Action, and call action_close with its number and what you did.`;
+        return { ...(ready ? give(agent.id, text) : { told: 'not told', detail: 'Waiting for Action dependencies.' }), project: sendProject(req.params.projectId) };
+      }
       if ((typeof body.groupId === 'string') === (typeof body.itemId === 'string')) throw new ActionError('send groupId or itemId, one of them');
       let text: string;
       let number: number | undefined;

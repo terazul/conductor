@@ -15,7 +15,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ActionDependencies, ActionGroup, ActionItem, Agent, Project, ProjectColor } from '@conductor/shared';
+import type { ActionDependencies, ActionGroup, ActionItem, ActionStatus, Agent, Project, ProjectColor } from '@conductor/shared';
 import { ACTION_DESCRIPTION_MAX, ACTION_NAME_MAX, ACTION_STATUSES, actionAgentIdle } from '@conductor/shared';
 import type { ScreenDef } from '../lib/screens.js';
 import { useAgents, useJobs, useProjects } from '../lib/store.js';
@@ -31,8 +31,8 @@ import { useCommand, type CommandHandle } from '../agent/endpoints.js';
 import {
   GROUP_STATUS,
   ITEM_STATUS,
-  BULK_STATUS_LABELS,
-  pickStatus,
+  FILTER_STATUS_LABELS,
+  filterItems,
   PRIORITIES,
   addTarget,
   agentLabelMap,
@@ -103,11 +103,13 @@ function AssignPick({
   label,
   give,
   labels,
+  placeholder = 'give to…',
 }: {
   agents: Agent[];
   cmd: CommandHandle;
   label: string;
   give: (agentId: string) => ReturnType<typeof assign>;
+  placeholder?: string;
   /** Each agent as the navigator names it (`agentLabelMap`): `developer 2`, or the name you gave it. */
   labels: ReadonlyMap<string, string>;
 }) {
@@ -123,7 +125,7 @@ function AssignPick({
         if (id) void cmd.run('Giving it to the agent', () => give(id), (r: Awaited<ReturnType<typeof assign>>) => toldWords(r.told, r.detail));
       }}
     >
-      <option value="">{agents.length === 0 ? 'no agents to give it to' : 'give to…'}</option>
+      <option value="">{agents.length === 0 ? 'no agents to give it to' : placeholder}</option>
       {agents.map((a) => (
         <option key={a.id} value={a.id}>
           {labels.get(a.id) ?? a.name ?? a.role} ({a.status})
@@ -421,9 +423,13 @@ function GroupPane({ project, group, agents, itemId, sort }: { project: Project;
   const jobs = useJobs();
   const labels = useMemo(() => agentLabelMap(allAgents, project.id, jobs), [allAgents, jobs, project.id]);
   const [renaming, setRenaming] = useState<string | null>(null);
-  // Items ticked for deleting together (Action #5); one that has gone since is dropped.
+  const [status, setStatus] = useState<ActionStatus | null>(null);
+  const visible = filterItems(group.items, status);
+  const canDrag = sort === 'order' && status === null;
+  // Bulk commands use only the selected rows still visible in this group.
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
-  const chosen = group.items.filter((i) => picked.has(i.id));
+  const chosen = visible.filter((i) => picked.has(i.id));
+  const canAssign = chosen.every((item) => canEdit(item) || stalledItem(item, allAgents));
   const [dragging, setDragging] = useState<string | null>(null);
   const owner = agentName(labels, group.agentId);
   return (
@@ -496,23 +502,26 @@ function GroupPane({ project, group, agents, itemId, sort }: { project: Project;
 
       {group.items.length > 0 && (
         <div className="ac-pickbar">
-          <select
-            className="ac-pick"
-            aria-label="Select Actions by status"
-            value=""
-            onChange={(e) => {
-              const status = ACTION_STATUSES.find((s) => s === e.target.value);
-              if (status) setPicked(pickStatus(group.items, status));
-            }}
-          >
-            <option value="" disabled>Select by status</option>
-            {ACTION_STATUSES.map((status) => (
-              <option key={status} value={status} disabled={!group.items.some((i) => i.status === status)}>
-                {BULK_STATUS_LABELS[status]}
-              </option>
-            ))}
-          </select>
-          <button type="button" className="ac-btn" onClick={() => setPicked(new Set(group.items.map((i) => i.id)))} title="Select every item">
+          <label className="ac-quiet">Status{' '}
+            <select
+              className="ac-pick"
+              aria-label="Filter Actions by status"
+              value={status ?? ''}
+              onChange={(e) => {
+                setStatus(ACTION_STATUSES.find((s) => s === e.target.value) ?? null);
+                setPicked(new Set());
+                setDragging(null);
+              }}
+            >
+              <option value="">All statuses</option>
+              {ACTION_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {FILTER_STATUS_LABELS[status]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="button" className="ac-btn" onClick={() => setPicked(new Set(visible.map((i) => i.id)))} disabled={visible.length === 0} title="Select every visible item">
             select all
           </button>
           {chosen.length > 0 && (
@@ -520,6 +529,21 @@ function GroupPane({ project, group, agents, itemId, sort }: { project: Project;
               <button type="button" className="ac-btn" onClick={() => setPicked(new Set())}>
                 clear
               </button>
+              {canAssign && (
+                <AssignPick
+                  agents={agents.filter((a) => chosen.some((item) => item.agentId !== a.id))}
+                  cmd={cmd}
+                  label={`Assign ${chosen.length} selected Actions`}
+                  placeholder="Assign selected…"
+                  give={async (agentId) => {
+                    const result = await assign(project.id, agentId, { itemIds: chosen.map((item) => item.id) });
+                    setPicked(new Set());
+                    return result;
+                  }}
+                  labels={labels}
+                />
+              )}
+              {!canAssign && <span className="ac-quiet">Select Unassigned, Assigned, or stalled Active items to assign.</span>}
               <DeleteButton
                 what={`${chosen.length} item${chosen.length === 1 ? '' : 's'}: ${chosen.map((i) => `#${i.number}`).join(', ')}`}
                 label={`delete selected (${chosen.length})`}
@@ -540,22 +564,22 @@ function GroupPane({ project, group, agents, itemId, sort }: { project: Project;
       {group.items.length === 0 ? (
         <p className="ac-empty">Nothing in {group.name} yet. Add what to do above; an agent works them top to bottom.</p>
       ) : (
-        <ol
+        visible.length === 0 ? <p className="ac-empty">No Actions match this status.</p> : <ol
           className="ac-items"
           onDragOver={(e) => {
             if (dragging) e.preventDefault();
           }}
           onDrop={(e) => {
             // Dropped below the last row: to the end.
-            if (e.target !== e.currentTarget || !dragging) return;
+            if (!canDrag || e.target !== e.currentTarget || !dragging) return;
             e.preventDefault();
             const order = dropOrder(group.items, dragging, null);
             setDragging(null);
             if (order) void cmd.run('Moving it', () => orderItems(project.id, group.id, order));
           }}
         >
-          {sortItems(group.items, sort).map((item) => (
-            <ItemRow key={item.id} project={project} group={group} item={item} agents={agents} allAgents={allAgents} dragging={dragging} setDragging={setDragging} focused={item.id === itemId} labels={labels} blocked={blockedWhy(item, allAgents)} picked={picked.has(item.id)} canDrag={sort === 'order'} onPick={(on) => setPicked((was) => {
+          {sortItems(visible, sort).map((item) => (
+            <ItemRow key={item.id} project={project} group={group} item={item} agents={agents} allAgents={allAgents} dragging={dragging} setDragging={setDragging} focused={item.id === itemId} labels={labels} blocked={blockedWhy(item, allAgents)} picked={picked.has(item.id)} canDrag={canDrag} onPick={(on) => setPicked((was) => {
               const next = new Set(was);
               if (on) next.add(item.id);
               else next.delete(item.id);
