@@ -11,7 +11,7 @@
 import { readFileSync } from 'node:fs';
 import type { ActionGroup, ActionItem, Agent } from '@conductor/shared';
 import { actionGroupStatus, alertIsStatus } from '@conductor/shared';
-import { addTarget, agentLabelMap, agentName, itemSort, sortItems, blockedWhy, groupBlocked, stalledItem, assignable, canEdit, dropOrder, groupsOf, holdMove, pickLabel, pickWith, pickedProjects, progress, togglePick, toldWords } from './actions.js';
+import { addTarget, agentLabelMap, agentName, itemSort, sortItems, blockedWhy, groupBlocked, stalledItem, assignable, canEdit, dropOrder, groupsOf, holdMove, pickLabel, pickStatus, pickWith, pickedProjects, progress, togglePick, toldWords } from './actions.js';
 import { navActionId, navId, navTree } from '../shell/navtree.js';
 import { inScope, liveScope } from '../shell/scope.js';
 import { alertTitle } from '../shell/describe.js';
@@ -156,7 +156,11 @@ check('its button takes it off hold, which tells the agent', alertActions(blocke
 console.log('\n11 · deleting several at once (Action #5)');
 const scr = src('./route.tsx');
 check('each item has a box to select it', /className="ac-pickbox"/.test(scr) && /onPick\(e\.target\.checked\)/.test(scr));
-check('select closed, select all, and delete selected (N), which asks first', /select closed/.test(scr) && /select all/.test(scr) && /label=\{`delete selected \(\$\{chosen\.length\}\)`\}/.test(scr) && /<DeleteButton[\s\S]{0,200}what=\{`\$\{chosen\.length\} item/.test(scr));
+check('select by status, select all, and delete selected (N), which asks first', /setPicked\(pickStatus\(group\.items, status\)\)/.test(scr) && /select all/.test(scr) && /label=\{`delete selected \(\$\{chosen\.length\}\)`\}/.test(scr) && /<DeleteButton[\s\S]{0,200}what=\{`\$\{chosen\.length\} item/.test(scr));
+const selectable = [item(1, 'new'), item(2, 'assigned'), item(3, 'active'), item(4, 'hold'), item(5, 'closed'), item(6, 'closed')];
+check('status selection picks all matching items in the current group',
+  selectable.slice(0, 4).every((i) => [...pickStatus(selectable, i.status)].join() === i.id) &&
+  [...pickStatus(selectable, 'closed')].join() === 'i5,i6');
 check('in one call, which the daemon checks whole', /deleteItems\(project\.id, chosen\.map\(\(i\) => i\.id\)\)/.test(scr) && /\/items\/delete`, \{ method: 'POST', body: \{ itemIds \} \}/.test(src('./endpoints.ts')));
 
 console.log('\n12 · renaming a group (Action #6)');
