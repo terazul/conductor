@@ -43,7 +43,6 @@ export function Pipeline({
   onChange,
   helpers,
   onHelpers,
-  alone,
   stacks,
 }: {
   listed: readonly ListedRole[];
@@ -61,11 +60,6 @@ export function Pipeline({
   /** The helpers it may start in all, as this launch sends them (`helpersInAll`), and the place to choose (Amendment 151). */
   helpers: number;
   onHelpers: (n: number) => void;
-  /**
-   * What it says with no role listed. Absent, the preset's words; a Custom row that orchestrates
-   * (Amendment 142) says its own agent launches plainly, since it does not become an architect.
-   */
-  alone?: string;
   /**
    * How many stacks this launch starts from one plan (Amendment 181), the most there may be
    * (`conductor.launch.stacks`), and what the control says under it. Absent, no control.
@@ -207,14 +201,7 @@ export function Pipeline({
           <div className="sp-pipe-note">{sendBackWords()}</div>
         </>
       ) : (
-        <div className="sp-pipe-note">
-          {alone ?? (
-            <>
-              No role listed, so this launches one architect agent and nothing orchestrates. Add a role to have an
-              orchestrator run a pipeline.
-            </>
-          )}
-        </div>
+        <div className="sp-pipe-note">No helper roles selected.</div>
       )}
       {offered.length > 0 && listed.length < PIPELINE_ROLES_MAX && (
         <select

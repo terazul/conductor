@@ -7,6 +7,7 @@
  *
  * FROZEN SHAPES (shared/src/wire.ts):
  *   GET  /api/jobs/:jobId/tree            → FileTreeResponse
+ *   GET  /api/jobs/:jobId/fallback-paths  → tracked paths after worktree removal
  *   GET  /api/jobs/:jobId/file?path=      → FileContentResponse
  *   PUT  /api/jobs/:jobId/file            ← WriteFileRequest → FileContentResponse
  *   GET  /api/jobs/:jobId/diff[?path=]    → DiffResponse
@@ -257,6 +258,14 @@ export default async function workspaceRoutes(app: FastifyInstance): Promise<voi
   app.get<{ Params: JobParams }>('/api/jobs/:jobId/tree', async (req, reply) => {
     try {
       return await workspace().tree(req.params.jobId);
+    } catch (err) {
+      return fail(reply, err);
+    }
+  });
+
+  app.get<{ Params: JobParams }>('/api/jobs/:jobId/fallback-paths', async (req, reply) => {
+    try {
+      return { paths: await workspace().fallbackPaths(req.params.jobId) };
     } catch (err) {
       return fail(reply, err);
     }

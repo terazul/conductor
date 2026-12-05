@@ -22,7 +22,7 @@ import { budgetOf, budgetWords } from '../shell/autonomy.js';
 import { Chevron, Dot, OrchestratorMark, ProviderBadge, STATUS_KEY, STATUS_WORD, Tag, fmtElapsed } from '../shell/ui.js';
 import { Splitter } from '../shell/Splitter.js';
 import { SourceMark } from '../shell/SourceMark.js';
-import { useFileTree } from '../files/useWorkspace.js';
+import { useFallbackPaths, useFileTree } from '../files/useWorkspace.js';
 import {
   foldAll,
   foldEvery,
@@ -592,7 +592,11 @@ export function AgentScreen() {
   const jobId = job?.id ?? null;
   const worktree = job?.worktreePath ?? null;
   const tree = useFileTree(jobId);
-  const files = useMemo(() => (tree.data ? filesIn(tree.data.root) : null), [tree.data]);
+  const branchPaths = useFallbackPaths(tree.status === 410 && job?.isolation === 'worktree' ? jobId : null);
+  const files = useMemo(() => {
+    if (tree.data) return filesIn(tree.data.root);
+    return branchPaths.data ? new Set(branchPaths.data.paths) : null;
+  }, [tree.data, branchPaths.data]);
   const links = useMemo(
     () => (jobId !== null && worktree !== null ? fileLinks({ id: jobId, worktreePath: worktree }, files) : null),
     [jobId, worktree, files],

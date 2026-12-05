@@ -202,7 +202,9 @@ function Files() {
     const route = currentRoute();
     if (route.id === 'files') followLink(route.params, true);
     return onNavigate((id, params) => {
-      if (id === 'files') followLink(params, false);
+      if (id !== 'files') return;
+      followLink(params, false);
+      if (params['jobId'] && params['path']) refreshRoot(params['jobId']);
     });
   }, []);
 
@@ -223,7 +225,13 @@ function Files() {
   const scope = liveScope(useScope(), projects);
   useEffect(() => {
     const p = scope ? projects.find((x) => x.id === scope) : undefined;
-    if (p && !job && s.project !== p.id) update((st) => selectProject(st, p.id, dirRoot(p.id, p.path)));
+    if (!p) return;
+    // followLink may already have opened a worktree tab while this render still sees the old column.
+    const { id, params } = currentRoute();
+    if (id !== 'files' || params['jobId']) return;
+    update((st) => st.project !== p.id && (!st.job || params['projectId'] === p.id)
+      ? selectProject(st, p.id, dirRoot(p.id, p.path))
+      : st);
   }, [scope, projects, job?.jobId]);
 
   /**
@@ -364,6 +372,9 @@ function Files() {
           )}
         </div>
         <div className="c5-panebody">
+          {tree.status === 410 && job?.isolation === 'worktree' && project && (
+            <div className="c5-banner">The job’s worktree was removed. This image is from {project.defaultBranch}.</div>
+          )}
           {node?.change?.deleted ? (
             // The image route reads the disk, and the disk no longer has it.
             <div className="c5-banner">

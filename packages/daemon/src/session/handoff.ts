@@ -530,7 +530,7 @@ export function orchestratorSection(role: string, cap: number): string {
       'with the same model and permissions you have.',
     'Split the work into parts that can run in parallel without touching the same files, start a helper for each, ' +
       "and then end your turn. When they have all finished you'll be told what each one reported; then check their " +
-      'work, combine it, and start more if something is left. `list_helpers` shows where they are. Do the parts ' +
+      'work, combine it, and start more if something is left. `list_helpers` shows their status and slot usage across all jobs. Do the parts ' +
       'that do not split yourself.',
   ].join('\n');
 }
@@ -604,12 +604,20 @@ export function pipelineSection(role: string, cap: number, roles: readonly Liste
   const named = roles
     .map((r) => `${r.id}${r.tier || r.model || r.reads ? ` (${[r.tier || r.model ? `on ${r.tier ?? r.model}` : '', r.reads ? 'reads only' : ''].filter(Boolean).join(', ')})` : ''}`)
     .join(', ');
+  const implementation = roles.some((r) => r.id === 'developer')
+    ? 'When the job requires implementation, call Conductor’s `start_helper` with `role: developer` and give it the plan and acceptance criteria. Let that helper implement the change. '
+    : '';
+  const checks = roles.filter((r) => r.id === 'validator' || r.id === 'reviewer').map((r) => `\`${r.id}\``);
+  const review = checks.length
+    ? `After implementation, dispatch the configured checks (${checks.join(', ')}) in the listed order, with the implementation result in their briefs. `
+    : '';
   return [
-    `You orchestrate this ${role} pipeline. You do not do its steps yourself: you start one agent for each, with the ` +
+    `You orchestrate this ${role} pipeline. You are responsible for dispatch and review through completion. Start an agent for each step with Conductor’s ` +
       '`start_helper` tool, one at a time and in order. Each works in this same folder, with the instructions, tools and ' +
       `model of its role. You may start these roles and no others: ${named}. Say which with \`role\`; ` +
       'Follow the listed order as your starting plan and revisit a role when a check fails. ' +
       (roles.some((r) => r.tier) ? 'A `tier` asks for a cheaper model than the one listed.' : 'Each role uses its listed model.'),
+    implementation + review + 'Report the job as complete only after the required steps return results that meet its acceptance criteria.',
     '1. Plan the steps from the job instruction, then start the first. A helper is told the job instruction and the ' +
       '`task` you give it, and sees the folder. It does not see this conversation or what the other helpers did, so ' +
       'write the `task` in full: what to do, acceptance criteria, relevant decisions, files or diff, test commands and results, ' +
@@ -626,7 +634,7 @@ export function pipelineSection(role: string, cap: number, roles: readonly Liste
       'user with the question tool (AskUserQuestion, or ask_user), not in your reply: a question in your reply only ends ' +
       'your turn and nobody is asked.',
     `5. Your helpers have no hand_off tool: your judgement of each result replaces it. You may start up to ${cap} ` +
-      'helpers in all; `list_helpers` shows where they are. When the last step is ready, finish with a short summary ' +
+      'helpers in all; `list_helpers` shows their status and slot usage across all jobs. When the last step is ready, finish with a short summary ' +
       'for the user: what each role did, what was decided, and what is left.',
   ].join('\n');
 }

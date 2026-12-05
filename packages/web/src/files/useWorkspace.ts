@@ -231,7 +231,7 @@ export function useFileRevision(jobId: string | null, path: string | null): numb
   const bumps = useAsked(jobId);
   const edits = useMemo(() => {
     if (!path) return 0;
-    return events.filter((e) => e.payload.kind === 'file_edit' && e.payload.path === path).length;
+    return events.filter((e) => e.payload.kind === 'worktree' || (e.payload.kind === 'file_edit' && e.payload.path === path)).length;
   }, [events, path]);
   return edits + bumps;
 }
@@ -317,6 +317,12 @@ export function useFileTree(jobId: string | null) {
     250,
     lastTrees,
   );
+}
+
+/** The project branch's tracked files, requested only after the worktree reports removal. */
+export function useFallbackPaths(jobId: string | null) {
+  const revision = useTreeRevision(jobId);
+  return useReload<{ paths: string[] }>(jobId, revision, (id) => api(`/api/jobs/${encodeURIComponent(id)}/fallback-paths`));
 }
 
 /**

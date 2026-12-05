@@ -612,12 +612,15 @@ async function main(): Promise<void> {
   await until(() => sup.slots.used === 0);
 
   console.log('\n8 · the same adaptive pipeline on Claude and Codex');
+  await send('PATCH', '/api/settings', { settings: { 'conductor.slots': '1' } });
   type PipelineTurn = {
     prompt: string;
     model: unknown;
     cwd: unknown;
     readOnly: boolean;
     persona: unknown;
+    resumedSession: unknown;
+    helperToolsEnabled: boolean;
     say(text: string): void;
     finish(status?: 'failed' | 'interrupted'): void;
     ask(): void;
@@ -640,6 +643,7 @@ async function main(): Promise<void> {
     let id = '';
     let agentId = '';
     let config: Json = {};
+    let helperToolsEnabled = false;
     let notify: ((message: Json) => void) | undefined;
     let answer: unknown;
     return {
@@ -648,8 +652,9 @@ async function main(): Promise<void> {
         if (method === 'model/list') return { data: ['gpt-6.2-astra', 'gpt-6.2-sol'].map((model) => ({ model })) };
         if (method === 'thread/start' || method === 'thread/resume') {
           config = params;
-          const { conductor } = (params.config as { mcp_servers: { conductor: { url: string } } }).mcp_servers;
+          const { conductor } = (params.config as { mcp_servers: { conductor: { url: string; enabled: boolean } } }).mcp_servers;
           agentId = conductor.url.split('/').at(-1)!;
+          helperToolsEnabled = conductor.enabled;
           id = typeof params.threadId === 'string' ? params.threadId : `pipeline-thread-${++threadCount}`;
           return { thread: { id } };
         }
@@ -661,6 +666,8 @@ async function main(): Promise<void> {
             cwd: config.cwd,
             readOnly: (params.sandboxPolicy as { type?: string }).type === 'readOnly',
             persona: config.developerInstructions,
+            resumedSession: config.threadId,
+            helperToolsEnabled,
             say: (text) => notify?.({ method: 'item/completed', params: { turnId, item: { id: `${turnId}-text`, type: 'agentMessage', text } } }),
             finish(status) {
               if (!status) callTool(agentId, 'turn_outcome', { status: 'complete' });
@@ -696,7 +703,7 @@ async function main(): Promise<void> {
       const launched = await send<{ job: { id: string; worktreePath: string }; agents: { id: string }[]; detail?: string }>('POST', '/api/jobs', {
         projectId, prompt: objective, isolation: 'worktree',
         agents: [{
-          role: 'lead', provider, model: leadModel, helpers: 9, autonomy: DEFAULT_AUTONOMY,
+          role: 'lead', persona: 'architect', provider, model: leadModel, helpers: 9, autonomy: DEFAULT_AUTONOMY,
           helperRoles: workerRoles.map((id) => ({
             id,
             model: id === 'reviewer' ? leadModel : workerModel,
@@ -727,6 +734,8 @@ async function main(): Promise<void> {
           cwd: run.options.cwd,
           readOnly: WRITE_TOOLS.every((tool) => run.options.disallowedTools?.includes(tool)),
           persona: (run.options.systemPrompt as { append?: string })?.append,
+          resumedSession: run.options.resume,
+          helperToolsEnabled: run.options.allowedTools?.includes('mcp__conductor__start_helper') === true,
           say: (text) => eventLog().emit({ projectId, jobId: job.id, agentId: id }, { kind: 'text', text }),
           finish: (status) => run.finish(!status, !!status),
           ask() {
@@ -744,7 +753,7 @@ async function main(): Promise<void> {
         return current(id)!;
       };
       const mcp = (method: string, params: Json = {}) =>
-        send<{ result: { tools?: { name: string; inputSchema: { properties: { role: { enum: string[] } } } }[]; isError?: boolean } }>(
+        send<{ result: { tools?: { name: string; inputSchema: { properties: { role: { enum: string[] } } } }[]; content?: { text: string }[]; isError?: boolean } }>(
           'POST', `/mcp/agents/${lead}`, { jsonrpc: '2.0', id: 1, method, params },
         );
       let head = await next(lead);
@@ -756,9 +765,15 @@ async function main(): Promise<void> {
         (await send('PUT', setupPath, { ...initialSetup.body, helpers: 10 })).status === 409);
       const schema = (await mcp('tools/list')).body.result.tools?.find((t) => t.name === 'start_helper');
       const dispatch = (role: string, task: string) => mcp('tools/call', { name: 'start_helper', arguments: { role, task, name: 'legend' } });
+      const helpersNow = async () => (await mcp('tools/call', { name: 'list_helpers' })).body.result.content?.[0]?.text ?? '';
       check(`${provider}: the lead uses its model and sees the objective and ordered role list`,
-        head.model === leadModel && head.prompt.includes(objective) &&
+        head.model === leadModel && head.prompt.includes(objective) && head.helperToolsEnabled &&
         schema?.inputSchema.properties.role.enum.join() === workerRoles.join());
+      const instructions = String(head.persona);
+      check(`${provider}: first-turn engine instructions direct the lead to delegate and review through completion`,
+        instructions.startsWith('You orchestrate this lead pipeline.') && instructions.includes('Conductor’s `start_helper` with `role: developer`') &&
+        instructions.includes('the plan and acceptance criteria') && instructions.includes('(`validator`, `reviewer`) in the listed order') &&
+        instructions.includes('Report the job as complete only after the required steps return results') && !instructions.includes('You are a software architect.'));
       check(`${provider}: unlisted roles are refused`, !!(await dispatch('auditor', 'Approve the legend.')).body.result.isError);
       head.ask();
       await until(() => openRequestsForAgent(db, lead).length === 1);
@@ -795,6 +810,7 @@ async function main(): Promise<void> {
       }
       head.finish();
       check(`${provider}: the lead completes after review`, await until(() => getAgent(db, lead)?.status === 'done' && !supervisor().isBusy(lead)));
+      const previousSession = getAgent(db, lead)?.sdkSessionId;
       const helperRoles = [
         initialSetup.body.helperRoles.find((role) => role.id === 'reviewer')!,
         { ...initialSetup.body.helperRoles.find((role) => role.id === 'developer')!, model: leadModel, brief: 'Update the legend for the next release.' },
@@ -812,12 +828,18 @@ async function main(): Promise<void> {
       head = await next(lead, head);
       const updatedSchema = (await mcp('tools/list')).body.result.tools?.find((t) => t.name === 'start_helper');
       check(`${provider}: the resumed lead sees the new order in its instructions and helper tool`,
-        String(head.persona).includes('reviewer') && String(head.persona).includes('developer') &&
+        head.helperToolsEnabled && String(head.persona).includes(`reviewer (on ${leadModel}, reads only), developer (on ${leadModel})`) &&
         !String(head.persona).includes('validator') && updatedSchema?.inputSchema.properties.role.enum.join() === 'reviewer,developer');
+      check(`${provider}: the reconfigured lead resumes its existing conversation and worktree`,
+        !!previousSession && head.resumedSession === previousSession && head.cwd === job.worktreePath);
       check(`${provider}: a removed role cannot be started`, !!(await dispatch('validator', 'Validate the release.')).body.result.isError);
       const starter = await dispatch('developer', 'Update the release.');
       if (starter.body.result.isError) throw new Error(`Could not start reconfigured ${provider} developer`);
       const helper = helpersOf(db, lead).at(-1)!;
+      const queued = await helpersNow();
+      check(`${provider}: helper inspection reports a full fleet pool separately from the queued helper`,
+        queued.includes('Fleet slots now: 1 of 1 in use across all jobs (0 free).') &&
+        queued.includes(`${helper.role}: queued`) && queued.includes('Queued status alone does not identify why'));
       head.finish();
       const worker = await next(helper.id);
       check(`${provider}: a new helper uses the model and brief from the edited setup`,
@@ -826,6 +848,20 @@ async function main(): Promise<void> {
       worker.finish();
       (await next(lead, head)).finish();
       await until(() => !supervisor().isBusy(lead));
+
+      const standalone = await send<{ agents: { id: string }[] }>('POST', '/api/jobs', {
+        projectId, prompt: 'Design a better map legend.', isolation: 'worktree',
+        agents: [{ role: 'architect', persona: 'architect', provider, model: leadModel, autonomy: DEFAULT_AUTONOMY }],
+      });
+      const architect = await next(standalone.body.agents[0]!.id);
+      check(`${provider}: a standalone architect still receives its design instructions`,
+        String(architect.persona).startsWith('You are a software architect.') && !String(architect.persona).includes('`start_helper`'));
+      check(`${provider}: the slot count includes an agent working in a different job`,
+        (await helpersNow()).includes('Fleet slots now: 1 of 1 in use across all jobs (0 free).'));
+      architect.finish();
+      await until(() => !supervisor().isBusy(standalone.body.agents[0]!.id));
+      check(`${provider}: inspecting again reports the freed fleet slot`,
+        (await helpersNow()).includes('Fleet slots now: 0 of 1 in use across all jobs (1 free).'));
     }
   } finally {
     codexRuntime.client = originalCodexClient;

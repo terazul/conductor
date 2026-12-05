@@ -3287,6 +3287,8 @@ async function main(): Promise<void> {
     check('queued like any agent, and they take slots', await until(() => runs.length === start + 3 && sup.slots.used === 3), `${sup.slots.used} running`);
     const listNow = said(await mcp('agt_orch', 'tools/call', { name: 'list_helpers', arguments: {} }));
     check('list_helpers says where they are', /builder-api: working/.test(listNow.text) && /builder-helper-2: working/.test(listNow.text), listNow.text);
+    check('an agent without helper access cannot call list_helpers',
+      said(await mcp('agt_plain', 'tools/call', { name: 'list_helpers', arguments: {} })).isError);
 
     orchRun?.finish({ cost: 0.1, reason: 'completed' });
     await until(() => getAgent(db, 'agt_orch')?.status === 'queued');
@@ -4536,7 +4538,9 @@ async function main(): Promise<void> {
     const s6 = await sessionOf('agt_cp6');
     const tools6 = (s6?.config.tools ?? []) as { name: string; skipPermission?: boolean; handler?: (a: unknown, i: unknown) => unknown }[];
     check('an orchestrator is given start_helper and list_helpers, needing no permission', own(tools6.map((t) => t.name)) === 'start_helper,list_helpers' && tools6.every((t) => t.skipPermission === true));
-    check('served by the same code as Claude\'s', (await tools6[1]?.handler?.({}, {})) === 'No helpers started yet.');
+    const firstList = await tools6[1]?.handler?.({}, {});
+    check('served by the same code as Claude\'s, with fleet slots even before a helper starts',
+      typeof firstList === 'string' && firstList.includes('Fleet slots now:') && firstList.includes('No helpers started yet.'));
     // ask_user comes to its own callback, and is a question in Needs you.
     const question = s6!.config.onUserInputRequest!({ question: 'Which database?', choices: ['sqlite', 'postgres'] }, { sessionId: 'agt_cp6' });
     await until(() => openRequestsForAgent(db, 'agt_cp6').length === 1);
@@ -7824,16 +7828,18 @@ async function main(): Promise<void> {
     check('the orchestrator carries its role ids on the wire, and the cap that covers them', JSON.stringify(orchAgent?.pipelineRoles) === '["developer","reviewer","scribe"]' && orchAgent?.helperCap === 9, JSON.stringify(orchAgent));
     check('but not their prompts: those stay on the row, like a persona', !JSON.stringify(orchAgent).includes('DEVELOPER PROMPT') && getHelperRoles(db, orchId).length === 3 && getHelperRoles(db, orchId)[0]?.systemPrompt === 'DEVELOPER PROMPT o128');
     check('and listAgents (what a restart reads back) says the same', listAgents(db).find((a) => a.id === orchId)?.pipelineRoles?.join() === 'developer,reviewer,scribe');
-    await until(() => runs.some((r) => (r.prompts[0] ?? '').includes('the orchestrated prompt') && (r.prompts[0] ?? '').includes('orchestrate this orchestrator pipeline')));
-    const orchRun = runs.find((r) => (r.prompts[0] ?? '').includes('orchestrate this orchestrator pipeline'))!;
-    const p0 = orchRun.prompts[0] ?? '';
+    await until(() => runs.some((r) => (r.prompts[0] ?? '').includes('the orchestrated prompt')));
+    const orchRun = runs.find((r) => (r.prompts[0] ?? '').includes('the orchestrated prompt'))!;
+    const p0 = (orchRun.options.systemPrompt as { append?: string })?.append ?? '';
     check('it is given the pipeline prompt, not the parallel-work one', /one at a time and in order/.test(p0) && !/parts that can run in parallel/.test(p0), p0);
     check('which names the roles it may start, with their tiers and which only read', /developer \(on sonnet\), reviewer \(on opus, reads only\), scribe \(on haiku\)/.test(p0), p0);
     check('says to read each result before the next, and to write the brief in full', /Read it before you decide anything/.test(p0) && /write the `task` in full/.test(p0));
     check('says to ask the user with the question tool when unsure', /ask the user with the question tool \(AskUserQuestion, or ask_user\)/.test(p0));
     check('says to send work back, at most twice a role', /send the work back/.test(p0) && /at most 2 times/.test(p0) && /started at most 3 times in all/.test(p0));
     check('and that its helpers have no hand_off', /no hand_off tool/.test(p0) && /up to 9 helpers in all/.test(p0));
-    check('it runs on its persona: the architect prompt', JSON.stringify(orchRun.options.systemPrompt) === JSON.stringify({ type: 'preset', preset: 'claude_code', append: `ARCHITECT PROMPT o128\n\n${CONDUCTOR_LINES}\n\n${TURN_OUTCOME_INSTRUCTIONS}` }));
+    check('the lead gets its custom architect guidance under the pipeline instructions',
+      p0.startsWith('You orchestrate this orchestrator pipeline.') &&
+      p0.includes('Apply the following persona guidance where it supports the orchestration instructions above.\n\nARCHITECT PROMPT o128'));
 
     const mcp = (agentId: string, method: string, params: Record<string, unknown> = {}) =>
       send<{ result?: { content?: { text: string }[]; isError?: boolean; tools?: { name: string; inputSchema: { properties?: Record<string, { enum?: string[] }>; required?: string[] } }[] } }>('POST', `/mcp/agents/${agentId}`, { jsonrpc: '2.0', id: 1, method, params });
@@ -8033,8 +8039,10 @@ async function main(): Promise<void> {
     const laneOrch = laneMade.body.agents?.[0]?.id ?? '~';
     laneJobs.push(laneMade.body.agents?.[0]?.jobId ?? '~');
     check('a 4-role stack launched with 13 helpers in all → 201, and keeps 13', laneMade.status === 201 && getAgent(db, laneOrch)?.helperCap === 13, `${laneMade.status} ${laneMade.body.detail ?? ''}`);
-    await until(() => runs.some((r) => r.options.model === O_OPUS && (r.prompts[0] ?? '').includes('up to 13 helpers in all')));
-    const laneP0 = runs.find((r) => (r.prompts[0] ?? '').includes('up to 13 helpers in all'))?.prompts[0] ?? '';
+    const lanePrompt = () => runs.map((r) => (r.options.systemPrompt as { append?: string })?.append ?? '')
+      .find((prompt) => prompt.includes('up to 13 helpers in all'));
+    await until(() => !!lanePrompt());
+    const laneP0 = lanePrompt() ?? '';
     check('its prompt says to give new work its own name, and that the same name again is a send-back', /Give each new piece of work its own `name`/.test(laneP0) && /with the same `name` and a new `task`/.test(laneP0) && /send a lane's work back at most 2 times/.test(laneP0), laneP0);
     const laneTool = ((await mcp(laneOrch, 'tools/list')).body.result?.tools ?? []).find((t) => t.name === 'start_helper') as { description?: string; inputSchema: { properties?: Record<string, { description?: string }> } } | undefined;
     check('its start_helper says a new name is new work, and the same name a send-back', /Give new work a new name; the same role with the same name again sends that work back, at most 2 times/.test(laneTool?.description ?? '') && /its lane\. A new name is new work; the same name again is a send-back/.test(laneTool?.inputSchema.properties?.['name']?.description ?? ''), JSON.stringify(laneTool));

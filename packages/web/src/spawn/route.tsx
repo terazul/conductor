@@ -433,8 +433,8 @@ function Spawn() {
   const base = presetId === SINGLE_ID ? singlePreset(singlePick) : presetById(presetId);
   /*
    * An orchestrated pipeline's roles (Amendment 128): the default list until you change it, and
-   * none on an engine that cannot start helpers. With none the stack is one agent, so the
-   * orchestrator row becomes a plain architect and nothing says it orchestrates (`orchestratedFor`).
+   * none on an engine that cannot start helpers. `orchestratedFor` still supplies the row to
+   * display while the launch waits for a helper role.
    */
   const listed: readonly ListedRole[] = has.helpers ? (listedEdit ?? defaultListed(personas)) : [];
   const inAll = helpersInAll(listed, pipeHelpers);
@@ -664,6 +664,9 @@ function Spawn() {
    * otherwise, and never more than the setting lets the daemon take now.
    */
   const stacked = listsRoles && orchestrates(listed);
+  const pipelineBlocked = ownRows.orchestrated && !stacked
+    ? has.helpers ? 'Add at least one helper role to launch this pipeline.' : 'Choose an engine that can start helpers to launch this pipeline.'
+    : null;
   const stacks = stacked ? Math.min(stacksAsked, stacksMax) : 1;
   const stacksWhy = stacksRefusal(prompt, method, branchName, stacks, stacksMax);
   const jobBudget = jobBudgetUsd(budgetPerAgent, specs.length, caps);
@@ -677,6 +680,7 @@ function Spawn() {
     modelsReady &&
     !customBad &&
     !singleBad &&
+    pipelineBlocked === null &&
     methodOk &&
     stacksWhy === null;
   /** This launch's rows are not the preset's own, so its label says so (Amendment 115). */
@@ -701,13 +705,13 @@ function Spawn() {
     [projectId, title, prompt, waitForInstructions, method, branchName, preset.label, changed, specs, jobBudget],
   );
   /** Why launch can't go, for repeat…: the stacks and an empty prompt it says itself. */
-  const repeatBlocked = !modelsReady
+  const repeatBlocked = pipelineBlocked ?? (!modelsReady
     ? 'Wait for the models, or pick one.'
     : customBad || singleBad
       ? 'Finish setting up the agents first.'
       : !methodOk
         ? 'Finish choosing where it runs first.'
-        : null;
+        : null);
   const [repeating, setRepeating] = useState(false);
 
   const launch = useCallback(async () => {
@@ -1079,7 +1083,7 @@ function Spawn() {
                     disabled={id !== CLAUDE && why !== null}
                     title={why ?? undefined}
                     onClick={() => {
-                      if (id === CODEX && !listsRoles) choosePreset(SINGLE_ID);
+                      if (id === CODEX && !ownRows.orchestrated) choosePreset(SINGLE_ID);
                       setProvider(id);
                       setEngineModel('');
                       setHelperModel('');
@@ -1377,8 +1381,7 @@ function Spawn() {
                 )}
                 {/*
                  * The roles an orchestrated stack's orchestrator may start (Amendment 128), under
-                 * its row: editable here, sent with the launch. With none listed the row above is
-                 * one plain agent, and this is where to add a role back.
+                 * its row: editable here and sent with the launch. An empty list keeps the picker open.
                  */}
                 {listsRoles && r.role === listsUnder && (
                   <Pipeline
@@ -1395,9 +1398,6 @@ function Spawn() {
                     onHelpers={setPipeHelpers}
                     {...(stacked
                       ? { stacks: { n: stacks, max: stacksMax, onChange: setStacks, notes: stacksNotes(stacks, free) } }
-                      : {})}
-                    {...(isCustom
-                      ? { alone: `No role listed, so ${r.role} launches as an ordinary agent and nothing orchestrates. Add a role to have it run a pipeline.` }
                       : {})}
                   />
                 )}
@@ -1653,6 +1653,8 @@ function Spawn() {
           {willQueue > 0 && ` · ${willQueue} will stay queued`}
         </span>
       </div>
+
+      {pipelineBlocked && <div className="sp-error" role="status">{pipelineBlocked}</div>}
 
       {repeating && (
         <RepeatForm input={launchInput} stacks={stacks} blocked={repeatBlocked} onClose={() => setRepeating(false)} />

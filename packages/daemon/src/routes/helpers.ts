@@ -68,7 +68,7 @@ export const MCP_TOOLS = [
   },
   {
     name: 'list_helpers',
-    description: "Your helpers: each one's role and status, and its last reply once it has ended.",
+    description: 'See your helpers’ roles, statuses and replies, plus current slot usage and available slots across all jobs.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -325,18 +325,27 @@ export function callTool(agentId: string, name: string, args: Record<string, unk
       const role = typeof args['role'] === 'string' && args['role'].trim() ? args['role'] : undefined;
       const tier = typeof args['tier'] === 'string' ? args['tier'] : undefined;
       const h = supervisor().startHelper(agentId, task, nm, role, tier);
+      const started = `Started ${h.role}. Use list_helpers to check its current status and fleet slots. `;
       if (role) {
         return text(
-          `Started ${h.role}. It is queued, and starts as soon as a slot is free. End your turn now: you will be woken with its ` +
+          started + 'End your turn now: you will be woken with its ' +
             'whole conversation. Read it before you start the next step.',
         );
       }
-      return text(`Started ${h.role}. It is queued, and starts as soon as a slot is free. End your turn when you have started the helpers you need; you'll be told what they report.`);
+      return text(started + "End your turn when you have started the helpers you need; you'll be told what they report.");
     }
     if (name === 'list_helpers') {
-      const list = supervisor().listHelpers(agentId);
-      if (list.length === 0) return text('No helpers started yet.');
-      return text(list.map((h) => `${h.role}: ${h.status}${h.reply ? `\n${h.reply}` : ''}`).join('\n\n'));
+      const sup = supervisor();
+      if (!sup.toolAccess(agentId).helperCap) return text('This agent cannot list helpers.', true);
+      const list = sup.listHelpers(agentId);
+      const { used, total } = sup.slots;
+      const lines = [`Fleet slots now: ${used} of ${total} in use across all jobs (${Math.max(0, total - used)} free).`];
+      if (list.some((h) => h.status === 'queued')) {
+        lines.push('Queued status alone does not identify why a helper has not started. Slot usage is a snapshot.');
+      }
+      if (list.length === 0) lines.push('No helpers started yet.');
+      else lines.push(...list.map((h) => `${h.role}: ${h.status}${h.reply ? `\n${h.reply}` : ''}`));
+      return text(lines.join('\n\n'));
     }
     if (name === HAND_OFF) {
       const summary = typeof args['summary'] === 'string' ? args['summary'] : '';

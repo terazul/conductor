@@ -377,6 +377,23 @@ export async function readBlob(cwd: string, spec: string): Promise<string> {
   return git(cwd, ['cat-file', 'blob', spec]);
 }
 
+/** A file from a local branch, bounded before reading its bytes. */
+export async function branchBlob(cwd: string, branch: string, path: string, limit: number): Promise<Buffer | 'too large' | null> {
+  try {
+    const ref = `refs/heads/${branch}^{commit}`;
+    const commit = (await git(cwd, ['rev-parse', '--verify', '--end-of-options', ref])).trim();
+    const spec = `${commit}:./${path}`;
+    if ((await git(cwd, ['cat-file', '-t', spec])).trim() !== 'blob') return null;
+    const size = Number((await git(cwd, ['cat-file', '-s', spec])).trim());
+    if (size > limit) return 'too large';
+    const { stdout } = await exec('git', ['cat-file', 'blob', spec], { cwd, encoding: 'buffer', maxBuffer: limit });
+    return stdout;
+  } catch (err) {
+    if (err instanceof GitError) return null;
+    throw err;
+  }
+}
+
 /** Which of these paths does .gitignore exclude? Batched — one process, not N. */
 export async function checkIgnore(cwd: string, paths: string[]): Promise<Set<string>> {
   if (paths.length === 0) return new Set();

@@ -110,7 +110,8 @@ export function FilePane({ tabKey, jobId, file, view, onView, role, now, onSaved
     writeSetting(WIDTH_KEY, v ? 'on' : 'off');
   };
 
-  const editing = edit !== null;
+  const fallbackBranch = file.fallbackBranch;
+  const editing = edit !== null && !fallbackBranch;
   const draft = edit?.draft ?? file.raw;
   /** The server text the draft was based on — how a conflict is detected. */
   const base = edit?.base ?? file.raw;
@@ -120,7 +121,7 @@ export function FilePane({ tabKey, jobId, file, view, onView, role, now, onSaved
   const hasDiff = (file.diff ?? '').length > 0;
   const markdown = file.html !== undefined;
   // A page is drawn from disk, so a deleted one has only its source to show.
-  const page = isPagePath(file.path) && !file.deleted;
+  const page = isPagePath(file.path) && !file.deleted && !fallbackBranch;
   const renderable = markdown || page;
   // What the tab asked for, where the file can show it. A tab kept at `diff` whose
   // changes have since been committed, or at `rendered` for a file that isn't
@@ -272,16 +273,18 @@ export function FilePane({ tabKey, jobId, file, view, onView, role, now, onSaved
   };
 
   const startEditing = (): void => {
+    if (fallbackBranch) return;
     started.current = true;
     putEdit(tabKey, { draft: file.raw, base: file.raw });
   };
   const stopEditing = (): void => putEdit(tabKey, null);
   const choose = (v: View): void => {
-    stopEditing();
+    if (!fallbackBranch) stopEditing();
     onView(v);
   };
 
   const save = async (): Promise<void> => {
+    if (fallbackBranch) return;
     setSaving(true);
     setError(null);
     try {
@@ -323,7 +326,9 @@ export function FilePane({ tabKey, jobId, file, view, onView, role, now, onSaved
           <b>{name}</b>
         </span>
 
-        {file.deleted ? (
+        {fallbackBranch ? (
+          <span className="c5-tag idle">{fallbackBranch} · read only</span>
+        ) : file.deleted ? (
           <span className="c5-tag gone">deleted</span>
         ) : file.lastWriteAt ? (
           <span className="c5-tag live">
@@ -397,7 +402,7 @@ export function FilePane({ tabKey, jobId, file, view, onView, role, now, onSaved
                 cancel <kbd>esc</kbd>
               </button>
             </>
-          ) : file.deleted ? null : (
+          ) : file.deleted || fallbackBranch ? null : (
             <button type="button" className="c5-btn" onClick={startEditing}>
               ✎ edit
             </button>
@@ -409,6 +414,7 @@ export function FilePane({ tabKey, jobId, file, view, onView, role, now, onSaved
         ref={body}
         className={`c5-panebody${shown === 'diff' && !editing ? ' flush' : ''}${framed ? ' flush c5-pagebody' : ''}`}
       >
+        {fallbackBranch && <div className="c5-banner">The job’s worktree was removed. This copy is from {fallbackBranch}.</div>}
         {file.deleted && !editing && (
           <div className={`c5-banner${shown === 'diff' ? ' inset' : ''}`}>
             Deleted from the worktree. This is git&rsquo;s last copy of it — what the
@@ -439,7 +445,7 @@ export function FilePane({ tabKey, jobId, file, view, onView, role, now, onSaved
           // Nothing to render, and a blank pane reads as one that failed to load
           // (Amendment 121: a file made from the tree starts this way).
           <div className="c5-note c5-emptyfile">
-            This file is empty.{!file.deleted && ' ✎ edit to write in it.'}
+            This file is empty.{!file.deleted && !fallbackBranch && ' ✎ edit to write in it.'}
           </div>
         ) : framed ? (
           <>
