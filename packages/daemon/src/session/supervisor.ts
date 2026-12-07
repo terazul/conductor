@@ -375,6 +375,8 @@ export const RETRY_NUDGE =
  * turn without calling `hand_off` while agents wait for it (Amendment 119). Without it the
  * agent is held and you are asked; most of the time what it needs is this sentence.
  */
+const CONTINUE_ACTIONS = 'Continue assigned Actions\n\n';
+
 export const HANDOFF_ASK =
   'You ended your turn without calling hand_off, and the agents after you cannot start ' +
   'until you have. Conductor restarted while you were working, so check what is really ' +
@@ -477,6 +479,7 @@ export class Supervisor implements AgentControl {
     id: string;
     recovering: boolean;
     deliveryPending?: boolean;
+    closedAction?: number;
     outcome?: { status: 'complete' | 'answer' | 'manual'; detail: string; questions: Question[] };
   }>();
   /**
@@ -1043,7 +1046,8 @@ export class Supervisor implements AgentControl {
        * waits for the hold to end like anything else that starts by itself.
        */
       const message = nextForSlot(this.#db, agent.id);
-      if (message && !(this.#hold && (message.text === HANDOFF_ASK || this.#recoveryForMessage(message.id)))) {
+      const continuingActions = message?.synthetic && message.text.startsWith(CONTINUE_ACTIONS);
+      if (message && !(this.#hold && (continuingActions || message.text === HANDOFF_ASK || this.#recoveryForMessage(message.id)))) {
         if (this.#slotsUsed() >= slotLimit()) return;
         if (this.#active.has(agent.id) || this.#halting.has(agent.jobId)) continue;
         this.#sendForSlot(agent, message);
@@ -1543,14 +1547,25 @@ export class Supervisor implements AgentControl {
       const item = action === undefined ? undefined : this.#ownedAction(agent, action);
       const setAside = item && (item.status === 'hold' || getActionGroup(this.#db, item.groupId)?.held);
       if (turn && successful) {
-        if (turn.outcome?.status === 'complete' || item?.status === 'closed' || setAside) {
-          saveTurnOutcome(this.#db, turn.id, agentId, action, 'complete', turn.outcome?.detail ?? '');
+        if (turn.outcome?.status === 'complete' || turn.closedAction || item?.status === 'closed' || setAside) {
+          saveTurnOutcome(this.#db, turn.id, agentId, item?.status === 'active' ? turn.closedAction ?? action : action,
+            'complete', turn.outcome?.detail ?? '');
         } else {
           const detail = 'The agent ended without reporting whether it finished or needs a response.';
           if (!turn.recovering && this.#recoverTurn(agent, turn.id, action, detail)) return;
           saveTurnOutcome(this.#db, turn.id, agentId, action, 'unresolved', detail);
           this.#parkTurn(agent);
           if (nextForSlot(this.#db, agentId)) this.#waitForSlot(agent);
+          return;
+        }
+      }
+      if (successful && (turn?.closedAction || setAside) && agent.sdkSessionId && !this.#resumeWanted.has(agentId) && !this.#halting.has(agent.jobId)) {
+        const next = nextAction(this.#db, agentId, undefined, false);
+        if (next.kind === 'item' && (turn?.closedAction || !next.again)) {
+          insertScheduled(this.#db, agentId, null, CONTINUE_ACTIONS +
+            'Call action_next for the next ready Action, finish it, and call action_close.\n\n' + ACTION_DECISION_INSTRUCTIONS, 'slot', true);
+          broadcastScheduled(this.#db);
+          this.#waitForSlot(agent);
           return;
         }
       }
@@ -1564,15 +1579,6 @@ export class Supervisor implements AgentControl {
         { kind: 'status', status: 'done', ...(held ? { error: HANDOFF_HELD_NOTE } : {}) },
       );
       // Before the roll-up, so a job whose agent is about to go again isn't finished (Amendment 157).
-      if (successful && setAside && agent.sdkSessionId && !this.#resumeWanted.has(agentId) && !this.#halting.has(agent.jobId)) {
-        const next = nextAction(this.#db, agentId, undefined, false);
-        if (next.kind === 'item' && !next.again) {
-          insertScheduled(this.#db, agentId, null,
-            `The previous Action (#${item.number}) is on hold. Call action_next for the next ready Action, do it, and call action_close when it is done.\n\n${ACTION_DECISION_INSTRUCTIONS}`,
-            'done', true);
-          broadcastScheduled(this.#db);
-        }
-      }
       this.#sendWhenDone(agent);
     }
     // Another message of yours waits for a slot (Amendment 168): queued again, before the
@@ -2123,7 +2129,11 @@ export class Supervisor implements AgentControl {
   /** `action_close` (routes/helpers.ts): one of its Actions closed, with what it did. */
   actionClose(agentId: string, ref: unknown, summary: unknown): ReturnType<typeof closeAction> {
     const closed = closeAction(this.#db, agentId, ref, summary);
-    if (this.#turns.has(agentId)) this.#turnActions.set(agentId, closed.item.number);
+    const turn = this.#turns.get(agentId);
+    if (turn) {
+      turn.closedAction = closed.item.number;
+      this.#turnActions.set(agentId, closed.item.number);
+    }
     this.#pushActions(agentId);
     return closed;
   }
@@ -2868,6 +2878,12 @@ export class Supervisor implements AgentControl {
    * waited — the row keeps the reason, as a timed one does, and the agent says why.
    */
   #sendForSlot(agent: Agent, m: { id: string; text: string; synthetic: boolean }): void {
+    if (m.synthetic && m.text.startsWith(CONTINUE_ACTIONS) && nextAction(this.#db, agent.id, undefined, false).kind === 'none') {
+      deleteScheduled(this.#db, m.id);
+      broadcastScheduled(this.#db);
+      this.slotMessageCancelled(agent.id);
+      return;
+    }
     const job = getJob(this.#db, agent.jobId);
     // Its job's when-done steps first, then its folder back when its own clean-up took it (Amendment 219); pump() gives it a slot again then.
     if (job && this.#afterFinish(job, agent.id, `slot:${agent.id}`, () => this.pump())) return;

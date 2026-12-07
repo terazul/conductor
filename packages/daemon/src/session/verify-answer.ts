@@ -31,7 +31,7 @@ import { modelSources } from './models.js';
 import { sdk } from './runner.js';
 import { DEFER_AFTER_MS, QUESTION_DEFER_AFTER_MS } from '../arbiter/index.js';
 import { openRequestsForAgent } from './store.js';
-import { DEFAULT_AUTONOMY, getAgent, helpersOf, insertAgent, insertJob, lastStatusNote } from './store.js';
+import { DEFAULT_AUTONOMY, getAgent, getJob, helpersOf, insertAgent, insertJob, lastStatusNote } from './store.js';
 import { answeredNudge, supervisor } from './supervisor.js';
 
 modelSources.gateway = () => Promise.reject(new Error('verify asked the real model API'));
@@ -281,22 +281,24 @@ async function main(): Promise<void> {
     !(await snapshot()).pending.some((r) => r.agentId === developer));
   check('the developer can close #15', !callTool(developer, 'action_close', { number: 15, summary: 'Kept worldwide coverage.' }).isError);
   runs[first + 1]!.finish();
-  check('a completed Action triggers no follow-up for a different assigned Action',
-    await until(() => getAgent(db, developer)?.status === 'done') && runs.length === first + 2 &&
-    getActionItem(db, later.id)?.status === 'assigned');
+  check('closing an Action continues the remaining assignment without creating a decision',
+    await until(() => runs[first + 2]?.prompts.some((p) => p.startsWith('Continue assigned Actions')) === true) &&
+    getActionItem(db, later.id)?.status === 'assigned' && !(await snapshot()).pending.some((r) => r.agentId === developer));
+  runs[first + 2]!.finish();
+  await until(() => getAgent(db, developer)?.status === 'done');
 
   await send('POST', `/api/agents/${developer}/message`, { text: 'Write an informal chat reply.' });
-  await until(() => runs.length === first + 3);
+  await until(() => runs.length === first + 4);
   say('I can also make a chart if you want one.');
-  runs[first + 2]!.finish();
+  runs[first + 3]!.finish();
   const ordinary = await snapshot();
   check('an ordinary chat question with other Actions assigned produces no Needs You entry',
-    await until(() => getAgent(db, developer)?.status === 'done') && runs.length === first + 3 &&
+    await until(() => getAgent(db, developer)?.status === 'done') && runs.length === first + 4 &&
     !ordinary.pending.some((r) => r.agentId === developer) && !ordinary.alerts.some((a) => a.kind === 'action_blocked' && a.agentIds.includes(developer)));
 
   const reason = 'Which screenshots should the map guide show? Worldwide shows full coverage. Regional shows a local example.';
   await send('POST', `${acts}/assign`, { agentId: developer, itemId: later.id });
-  await until(() => runs.length === first + 4);
+  await until(() => runs.length === first + 5);
   const opened = callTool(developer, 'action_next', {});
   check('action_next reminds the developer how to handle a decision', opened.content[0]!.text.includes('exact question in Needs You'));
   check('the agent can set the Action aside with its exact question',
@@ -304,17 +306,17 @@ async function main(): Promise<void> {
   const blocked = (await snapshot()).alerts.filter((a) => a.kind === 'action_blocked' && a.agentIds.includes(developer));
   check('refresh shows one blocked Action with its exact reason and project',
     blocked.length === 1 && blocked[0]?.actionNumber === later.number && blocked[0].projectId === projectId && blocked[0].detail === reason);
-  runs[first + 3]!.finish();
+  runs[first + 4]!.finish();
   await until(() => getAgent(db, developer)?.status === 'done');
   const resumed = await send<{ item: ActionItem }>('PATCH', `${acts}/items/${later.id}`, { held: false });
   check('taking the Action off hold clears the blocked entry and reminds the agent how to ask',
     resumed.body.item.status === 'assigned' && !(await snapshot()).alerts.some((a) => a.id === blocked[0]?.id) &&
-    await until(() => runs[first + 4]?.prompts.some((p) => /exact question in Needs You/.test(p)) === true));
-  runs[first + 4]!.finish(false);
-  await until(() => runs.length === first + 6);
+    await until(() => runs[first + 5]?.prompts.some((p) => /exact question in Needs You/.test(p)) === true));
   runs[first + 5]!.finish(false);
+  await until(() => runs.length === first + 7);
+  runs[first + 6]!.finish(false);
   check('a follow-up that ends without recording an outcome does not repeat or invent a decision',
-    await until(() => getAgent(db, developer)?.status === 'blocked') && runs.length === first + 6 &&
+    await until(() => getAgent(db, developer)?.status === 'blocked') && runs.length === first + 7 &&
     (await snapshot()).alerts.some((a) => a.kind === 'turn_unresolved' && a.agentIds.includes(developer)) &&
     !(await snapshot()).pending.some((r) => r.agentId === developer) &&
     getActionItem(db, later.id)?.status === 'assigned');
@@ -573,6 +575,8 @@ async function main(): Promise<void> {
   callTool(ownerA, 'action_close', { number: spare.number, summary: 'Done.' });
   runs[occupied]!.finish();
   // The reassignment may prompt A to check its next Action. B's queued Start must not run.
+  await until(() => getAgent(db, ownerB)?.status === 'done' || runs.length > occupied + 1);
+  runs[occupied + 1]?.finish();
   check('a queued Start is revalidated after reassignment before it can launch the old owner',
     reassigned.status === 200 && await until(() => getAgent(db, ownerB)?.status === 'done') &&
     getActionItem(db, queued.id)?.agentId === ownerA && !runs.slice(occupied + 1).some((r) => r.options.resume === session));
@@ -616,11 +620,14 @@ async function main(): Promise<void> {
   db.prepare('UPDATE action_numbers SET last = (SELECT MAX(number) FROM action_items WHERE project_id = ?) WHERE project_id = ?')
     .run(projectId, projectId);
   const followUpAgent = 'agt_follow_up';
-  agent(followUpAgent, { sdkSessionId: 'sess_follow_up', role: 'developer' });
+  insertJob(db, { id: 'job_follow_up', projectId, prompt: 'Finish the glossary', isolation: 'in_place', worktreePath: ROOT, branch: 'main', status: 'done', budgetUsd: null });
+  agent(followUpAgent, { jobId: 'job_follow_up', sdkSessionId: 'sess_follow_up', role: 'developer' });
   const followUpGroup = addActionGroup(db, projectId, 'Continue ready Actions');
   const paused = addActionItem(db, followUpGroup.id, { name: 'Decide the rollout window' });
   const dependent = addActionItem(db, followUpGroup.id, { name: 'Start the rollout', dependencies: [paused.number] });
   const independent = addActionItem(db, followUpGroup.id, { name: 'Update the glossary' });
+  const activeNext = addActionItem(db, followUpGroup.id, { name: 'Review the glossary' });
+  const assignedNext = addActionItem(db, followUpGroup.id, { name: 'Publish the glossary' });
   const followUpStart = runs.length;
   await send('POST', `${acts}/assign`, { agentId: followUpAgent, groupId: followUpGroup.id });
   await until(() => runs.length === followUpStart + 1);
@@ -636,9 +643,21 @@ async function main(): Promise<void> {
     getActionItem(db, independent.id)?.status === 'active' && getActionItem(db, dependent.id)?.status === 'assigned' &&
     (await snapshot()).alerts.some((a) => a.kind === 'action_blocked' && a.actionItemId === paused.id));
   callTool(followUpAgent, 'action_close', { number: independent.number, summary: 'Updated the glossary.' });
+  callTool(followUpAgent, 'action_next', {});
   runs[followUpStart + 1]!.finish(false);
+  check('closing one Action automatically resumes another already active in the same session',
+    await until(() => runs[followUpStart + 2]?.prompts.some((p) => p.startsWith('Continue assigned Actions')) === true) &&
+    runs[followUpStart + 2]?.options.resume === 'sess_follow_up' && getActionItem(db, activeNext.id)?.status === 'active' &&
+    getJob(db, 'job_follow_up')?.status === 'working');
+  callTool(followUpAgent, 'action_close', { number: activeNext.number, summary: 'Reviewed the glossary.' });
+  runs[followUpStart + 2]!.finish(false);
+  check('closing an Action also starts a continuation when only assigned work is ready',
+    await until(() => runs[followUpStart + 3]?.prompts.some((p) => p.startsWith('Continue assigned Actions')) === true));
+  callTool(followUpAgent, 'action_next', {});
+  callTool(followUpAgent, 'action_close', { number: assignedNext.number, summary: 'Published the glossary.' });
+  runs[followUpStart + 3]!.finish(false);
   check('there is no further automatic turn when the only remaining work depends on the held Action',
-    await until(() => getAgent(db, followUpAgent)?.status === 'done' && !sup.isBusy(followUpAgent)) && runs.length === followUpStart + 2);
+    await until(() => getAgent(db, followUpAgent)?.status === 'done' && !sup.isBusy(followUpAgent)) && runs.length === followUpStart + 4);
 
   console.log('\n8 · the same adaptive pipeline on Claude and Codex');
   await send('PATCH', '/api/settings', { settings: { 'conductor.slots': '1' } });
