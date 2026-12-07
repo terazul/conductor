@@ -1161,3 +1161,9 @@ summary:has(> .sh-nav-chev)::-webkit-details-marker {
   width: 28px;
   min-width: 28px;
 }
+
+.sh-slot-link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

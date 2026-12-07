@@ -104,10 +104,11 @@ make status
 
 In the app, press **`d`** for Diagnostics. It shows the raw feed from the daemon. If a
 screen ever looks wrong, this tells you whether the problem is the data or the display.
-**Traffic and activity** graphs the last hour across all projects in one-minute buckets.
-Choose a provider to see its reported input and output tokens, usage reports, and retries.
-The Conductor row shows messages, reply events, tool starts, and requests across the fleet.
-Use **Inspect minute** to read exact counts. The data refreshes every ten seconds.
+The **Traffic and activity** shortcut opens Metrics. Select a live range or enter a custom
+start and end in local time. Use **Pause live** to freeze the chart and **Inspect** to read
+an interval's counts. The provider filter applies to the provider charts. The Conductor
+chart shows messages, reply events, tool starts, and requests across the fleet.
+Click **agent slots** in the status bar to see which agents occupy slots and which are queued.
 
 ### Stop and restart
 

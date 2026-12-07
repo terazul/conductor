@@ -3774,8 +3774,9 @@ export class Supervisor implements AgentControl {
     await Promise.allSettled([...[...this.#runners.values()].map((r) => r.stop()), stopRunningTests()]);
   }
 
-  get slots(): { used: number; total: number } {
-    return { used: this.#slotsUsed(), total: slotLimit() };
+  get slots(): { used: number; total: number; agentIds: string[] } {
+    const agentIds = this.#slotOwners();
+    return { used: agentIds.length, total: slotLimit(), agentIds };
   }
 
   /** Tell every tab the slot count — the status bar used to learn it only from a snapshot. */
@@ -3790,9 +3791,11 @@ export class Supervisor implements AgentControl {
    * you answer it counts again, so for a moment there can be more live than the limit.
    */
   #slotsUsed(): number {
-    let n = 0;
-    for (const id of this.#active) if (!arbiter().waitingOnQuestion(id)) n += 1;
-    return n;
+    return this.#slotOwners().length;
+  }
+
+  #slotOwners(): string[] {
+    return [...this.#active].filter((id) => !arbiter().waitingOnQuestion(id));
   }
 
   /** The arbiter's word that a question started or stopped waiting (Amendment 132). */

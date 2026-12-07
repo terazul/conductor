@@ -21,7 +21,7 @@ import {
 import type { ScreenDef } from '../lib/screens.js';
 import type { EventPayload } from '@conductor/shared';
 import { useEffect, useState } from 'react';
-import { Traffic } from './Traffic.js';
+import { hrefFor } from '../lib/nav.js';
 import { errorText } from '../lib/errors.js';
 import { behindLine, buildTag, fmtWhen, getBuild, type Build } from './build.js';
 import { cleanUp, confirmLine, doneLine, getStorage, storageLine, type Storage } from './storage.js';
@@ -56,7 +56,7 @@ function Diagnostics() {
 
       <section>
         <h2 style={h2}>Traffic and activity</h2>
-        <Traffic fixture={status === 'fixture'} />
+        <a href={hrefFor('metrics', { section: 'traffic' })}>View traffic and activity in Metrics</a>
       </section>
 
       <section>

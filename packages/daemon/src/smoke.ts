@@ -122,6 +122,12 @@ function checkTraffic(): void {
     legacy?.reports === 1 && legacy.input === 0 && legacy.output === 0 && legacy.retries === 1);
   check('Conductor activity is separate and limited to the rolling window',
     report.end - report.start === 60 * 60_000 && activity?.messages === 1 && activity.replies === 1 && report.points.length === 4);
+  const fixed = trafficHistory(db, now, { start: now - 15_000, end: now });
+  check('the custom interval includes its start and excludes its end',
+    fixed.start === now - 15_000 && fixed.bucketMs === 60_000 && fixed.points.every((point) => point.minute === fixed.start) &&
+    fixed.points.find((point) => point.provider === null)?.replies === 0);
+  const day = trafficHistory(db, now, { start: now - 24 * 60 * 60_000, end: now });
+  check('longer traffic ranges use wider buckets', day.bucketMs === 15 * 60_000);
   db.close();
 }
 

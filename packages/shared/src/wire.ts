@@ -1149,7 +1149,7 @@ export interface Snapshot {
   /** Highest seq included. Subscribe with `since` = this. */
   seq: number;
   /** Daemon-wide facts for the status bar. */
-  slots: { used: number; total: number };
+  slots: AgentSlots;
   costToday: number;
   /**
    * Amendment 146: everything the fleet has spent, every day `cost_daily` has counted, summed.
@@ -1600,7 +1600,7 @@ export type ServerFrame =
    */
   | { type: 'cost'; costToday: number; costMonth?: number; costTotal?: number; projectSpend?: ProjectSpend[]; providerSpend?: ProviderSpend[]; monthCorrection?: MonthCorrection | null }
   /** Slots in use and the limit, each time either changes (Amendment 47). */
-  | { type: 'slots'; slots: { used: number; total: number } }
+  | { type: 'slots'; slots: AgentSlots }
   /** A terminal command started, or ended (Amendment 58). */
   | { type: 'terminal_run'; run: TerminalRun }
   /** Output from a terminal command, batched. */
@@ -1947,10 +1947,18 @@ export interface StopWaitingResponse {
   agents: Agent[];
 }
 
-/** Sparse minute buckets for the rolling Diagnostics timeline. Times are Unix milliseconds. */
+export interface AgentSlots {
+  used: number;
+  total: number;
+  /** Agents currently counted against the shared limit. */
+  agentIds?: string[];
+}
+
+/** Sparse buckets for the Metrics timeline. Times are Unix milliseconds. */
 export interface TrafficHistory {
   start: number;
   end: number;
+  bucketMs: number;
   points: {
     minute: number;
     provider: string | null;

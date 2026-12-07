@@ -27,7 +27,10 @@ import { PROVIDER_BUDGETS_KEY, parseProviderBudgets, type MetricsRange, type Met
 import type { ScreenDef } from '../lib/screens.js';
 import { errorText } from '../lib/errors.js';
 import { useSetting, writeSetting } from '../lib/settings.js';
-import { useAgents, useMonthCorrection, useProjectSpend, useProjects, useProviderSpend, useStatusBar } from '../lib/store.js';
+import { useAgents, useFeedStatus, useJobs, useMonthCorrection, useProjectSpend, useProjects, useProviderSpend, useStatusBar } from '../lib/store.js';
+import { useNavParams } from '../lib/nav.js';
+import { openAgent } from '../shell/nav.js';
+import { Traffic } from './Traffic.js';
 import { ProviderCorrectionNote } from '../shell/monthfix.js';
 import { CostChart } from './chart.js';
 import { getMetrics } from './endpoints.js';
@@ -128,6 +131,14 @@ function Metrics() {
   const providerRows = providerSpendRows(useProviderSpend(), parseProviderBudgets(useSetting(PROVIDER_BUDGETS_KEY)));
   // What the screen shows is the answer for the range and project it was asked for, never an older one.
   const shown = resp && resp.range === range && (resp.project?.id ?? null) === projectId ? resp : null;
+  const { section } = useNavParams('metrics');
+  const capacity = useRef<HTMLElement>(null);
+  const traffic = useRef<HTMLElement>(null);
+  const fixture = useFeedStatus() === 'fixture';
+  useEffect(() => {
+    if (section === 'traffic') traffic.current?.scrollIntoView({ block: 'start' });
+    if (section === 'slots') capacity.current?.scrollIntoView({ block: 'start' });
+  }, [section]);
 
   return (
     <div className="mt">
@@ -135,6 +146,7 @@ function Metrics() {
         <span className="ui-crumb">
           <b>metrics</b>
         </span>
+        <span className="mt-quiet">Usage range</span>
         <div className="mt-range" role="group" aria-label="range">
           {RANGES.map((r) => (
             <button
@@ -163,6 +175,14 @@ function Metrics() {
 
       <div className="mt-body">
         <div className="mt-scroll">
+          <section ref={capacity} className="mt-live-section" aria-labelledby="mt-slots-heading">
+            <h2 id="mt-slots-heading">Agent slots</h2>
+            <SlotCapacity />
+          </section>
+          <section ref={traffic} className="mt-live-section" aria-labelledby="mt-traffic-heading">
+            <h2 id="mt-traffic-heading">Traffic and activity</h2>
+            <Traffic fixture={fixture} />
+          </section>
           {error && (
             <div className="mt-note fail" role="alert">
               Couldn't read the metrics — {error}
@@ -176,6 +196,37 @@ function Metrics() {
       </div>
     </div>
   );
+}
+
+function SlotCapacity() {
+  const { slots } = useStatusBar();
+  const agents = useAgents();
+  const projects = useProjects();
+  const jobs = useJobs();
+  const projectNames = new Map(projects.map((project) => [project.id, project.name]));
+  const jobNames = new Map(jobs.map((job) => [job.id, job.name || job.prompt.split('\n')[0]]));
+  const owners = new Set(slots.agentIds);
+  const lists = [
+    { label: 'Using a slot', agents: agents.filter((agent) => owners.has(agent.id)), empty: slots.used > 0 ? 'Slot details unavailable.' : 'No slots in use.' },
+    { label: 'Queued', agents: agents.filter((agent) => agent.status === 'queued' && !owners.has(agent.id)), empty: 'No queued agents.' },
+  ];
+  return <div className="mt-capacity">
+    <p><strong>{slots.used} / {slots.total} in use</strong> · {Math.max(0, slots.total - slots.used)} free · All projects</p>
+    <div className="mt-slot-lists">
+      {lists.map((list) => <div key={list.label}>
+        <h3>{list.label}{list.label === 'Queued' && ` (${list.agents.length})`}</h3>
+        {list.agents.length === 0 ? <p className="mt-quiet">{list.empty}</p> : <ul>
+          {list.agents.map((agent) => <li key={agent.id}>
+            <button type="button" className="mt-btn" onClick={() => openAgent(agent)}>
+              {projectNames.get(agent.projectId) ?? 'Project'} / {agent.name || agent.role}
+            </button>
+            {jobNames.get(agent.jobId) && <small>{jobNames.get(agent.jobId)}</small>}
+          </li>)}
+        </ul>}
+      </div>)}
+    </div>
+    <p className="mt-quiet">Queued agents can be waiting for a slot, another agent, or the model provider.</p>
+  </div>;
 }
 
 /** Exported so a check can render it from a response alone. */
