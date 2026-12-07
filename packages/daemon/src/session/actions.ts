@@ -22,6 +22,7 @@ import {
   actionEditable,
   actionGroupDeleteRefusal,
   actionGroupStatus,
+  actionMoveRefusal,
   type ActionDependencies,
   type ActionGroup,
   type ActionItem,
@@ -106,7 +107,11 @@ function dependenciesOf(item: ItemRow, project: ItemRow[], raw: unknown): string
   }
   if (dependencies.length === 0) return null;
   const saved = JSON.stringify(dependencies);
-  const graph = project.map((i) => i.id === item.id ? { ...i, dependencies: saved } : i);
+  assertAcyclic(project.map((i) => i.id === item.id ? { ...i, dependencies: saved } : i));
+  return saved;
+}
+
+function assertAcyclic(graph: ItemRow[]): void {
   const edges = new Map(graph.map((i) => [i.number, dependencyNumbers(i, graph)]));
   const visiting = new Set<number>();
   const visited = new Set<number>();
@@ -119,7 +124,6 @@ function dependenciesOf(item: ItemRow, project: ItemRow[], raw: unknown): string
     visited.add(number);
   };
   for (const number of edges.keys()) visit(number);
-  return saved;
 }
 
 const toItem = (db: Db, r: ItemRow, project?: ItemRow[]): ActionItem => ({
@@ -279,6 +283,10 @@ function nextNumber(db: Db, projectId: string): number {
   return next;
 }
 
+function nextPosition(db: Db, groupId: string): number {
+  return (row<{ p: number | null }>(db.prepare('SELECT MAX(position) AS p FROM action_items WHERE group_id = ?').get(groupId))?.p ?? 0) + 1;
+}
+
 /** At the end of its group. Given to the group's agent at once, when the group has one. */
 export function addActionItem(db: Db, groupId: string, body: { name?: unknown; description?: unknown; priority?: unknown; dependencies?: unknown }): ActionItem {
   const g = groupRow(db, groupId);
@@ -288,7 +296,7 @@ export function addActionItem(db: Db, groupId: string, body: { name?: unknown; d
   const priority = actionPriority(body.priority);
   const at = nowIso();
   const id = newId('act');
-  const position = (row<{ p: number | null }>(db.prepare('SELECT MAX(position) AS p FROM action_items WHERE group_id = ?').get(groupId))?.p ?? 0) + 1;
+  const position = nextPosition(db, groupId);
   const agent = agentThere(db, g.agent_id) ? g.agent_id : null;
   db.exec('SAVEPOINT add_action');
   try {
@@ -348,6 +356,22 @@ export function updateActionItem(
   // Off hold, it is no longer blocked (Amendment 231): whatever it needed, you are saying it has it.
   if (r.status === 'hold' && status !== 'hold' && r.blocked_reason) db.prepare('UPDATE action_items SET blocked_reason = NULL WHERE id = ?').run(id);
   return { item: getActionItem(db, id)!, stopped };
+}
+
+/** Keep the Action's identity and append it to another group in its project. */
+export function moveActionItem(db: Db, item: ActionItem & { projectId: string }, destination: ActionGroup): ActionItem {
+  if (destination.projectId !== item.projectId) throw new ActionError('no such group', 404);
+  if (item.groupId === destination.id) return item;
+  const refusal = actionMoveRefusal(item);
+  if (refusal) throw new ActionError(refusal, 409);
+  // Group dependencies follow membership. Check both groups' new edges before saving the move.
+  assertAcyclic(projectItems(db, item.projectId).map((i) => i.id === item.id ? { ...i, group_id: destination.id } : i));
+  const agentId = destination.agentId ?? null;
+  const status = item.status === 'new' && agentId ? 'assigned' : item.status;
+  const heldFrom = status === 'hold' ? (agentId ? 'assigned' : 'new') : null;
+  db.prepare("UPDATE action_items SET group_id = ?, position = ?, status = ?, agent_id = CASE WHEN status = 'closed' THEN agent_id ELSE ? END, held_from = ?, updated_at = ? WHERE id = ?")
+    .run(destination.id, nextPosition(db, destination.id), status, agentId, heldFrom, nowIso(), item.id);
+  return getActionItem(db, item.id)!;
 }
 
 /** Validate the full selection before deleting it in one statement. */

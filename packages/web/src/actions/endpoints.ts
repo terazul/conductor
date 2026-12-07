@@ -24,6 +24,8 @@ export const patchItem = (
 ): Sent => api(`${base(projectId)}/items/${id(itemId)}`, { method: 'PATCH', body: patch });
 export const deleteItem = (projectId: string, itemId: string): Sent =>
   api(`${base(projectId)}/items/${id(itemId)}`, { method: 'DELETE' });
+export const moveItem = (projectId: string, itemId: string, groupId: string): Sent =>
+  api(`${base(projectId)}/items/${id(itemId)}/move`, { method: 'POST', body: { groupId } });
 /** Several items at once (Action #5); all checked first, so one not there deletes none. */
 export const deleteItems = (projectId: string, itemIds: string[]): Promise<{ project: Project; deleted: number }> =>
   api(`${base(projectId)}/items/delete`, { method: 'POST', body: { itemIds } });

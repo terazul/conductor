@@ -16,7 +16,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ActionDependencies, ActionGroup, ActionItem, ActionStatus, Agent, Project, ProjectColor } from '@conductor/shared';
-import { ACTION_DESCRIPTION_MAX, ACTION_NAME_MAX, ACTION_STATUSES, actionAgentIdle, actionDeleteRefusal, actionGroupDeleteRefusal } from '@conductor/shared';
+import { ACTION_DESCRIPTION_MAX, ACTION_NAME_MAX, ACTION_STATUSES, actionAgentIdle, actionDeleteRefusal, actionGroupDeleteRefusal, actionMoveRefusal } from '@conductor/shared';
 import type { ScreenDef } from '../lib/screens.js';
 import { useAgents, useJobs, useProjects } from '../lib/store.js';
 import { useRoute } from '../shell/Navigator.js';
@@ -60,6 +60,7 @@ import {
   deleteGroup,
   deleteItem,
   deleteItems,
+  moveItem,
   orderItems,
   patchGroup,
   patchItem,
@@ -285,6 +286,8 @@ function ItemRow({
   const who = agentName(labels, item.agentId);
   const move = holdMove(item);
   const deleteRefusal = actionDeleteRefusal(item);
+  const moveRefusal = actionMoveRefusal(item);
+  const destinations = groupsOf(project).filter((candidate) => candidate.id !== group.id);
   const owner = allAgents.find((agent) => agent.id === item.agentId);
   const stalled = stalledItem(item, allAgents);
   const waits = item.status !== 'closed' && item.waitingOn?.length ? item.waitingOn.map((n) => `#${n}`).join(', ') : null;
@@ -400,6 +403,28 @@ function ItemRow({
               <button type="button" className="ac-btn" disabled={cmd.busy} onClick={() => void cmd.run('Reopening it', () => reopenItem(project.id, item.id))}>
                 reopen
               </button>
+            )}
+            {destinations.length > 0 && (
+              <select
+                className="ac-pick"
+                aria-label={`Move #${item.number} to another group`}
+                title={moveRefusal ?? 'Move to another group'}
+                value=""
+                disabled={cmd.busy || moveRefusal !== null}
+                onChange={async (event) => {
+                  const groupId = event.target.value;
+                  if (groupId && await cmd.run('Moving it', () => moveItem(project.id, item.id, groupId))) {
+                    openActions(project.id, groupId, item.id);
+                  }
+                }}
+              >
+                <option value="">Move to group…</option>
+                {destinations.map((destination) => (
+                  <option key={destination.id} value={destination.id}>
+                    {destination.name}{item.status !== 'closed' && destination.agentId && ` (assign to ${agentName(labels, destination.agentId) ?? 'group agent'})`}
+                  </option>
+                ))}
+              </select>
             )}
             <DeleteButton what={`#${item.number}`} busy={cmd.busy} refusal={deleteRefusal} onDelete={() => void cmd.run('Deleting it', () => deleteItem(project.id, item.id))} />
           </div>
@@ -683,7 +708,8 @@ function Actions() {
   const groupId = route.id === 'actions' ? route.params['groupId'] : undefined;
   const itemId = route.id === 'actions' ? route.params['itemId'] : undefined;
   const all = shown.flatMap((p) => groupsOf(p).map((g) => ({ project: p, group: g })));
-  const here = all.find((x) => x.group.id === groupId) ?? all[0];
+  const itemGroup = itemId ? all.find(({ group }) => group.items.some((item) => item.id === itemId)) : undefined;
+  const here = itemGroup ?? all.find((x) => x.group.id === groupId) ?? all[0];
   const givable = here ? assignable(agents, here.project.id) : [];
   // One project shown: a new group is its. All of them: you choose which, beside its name (Action #4).
   const to = one ? one.id : addTarget(projects, shown, target);

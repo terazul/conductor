@@ -148,12 +148,20 @@ export function actionEditable(status: ActionStatus): boolean {
 }
 
 /** A closed Action keeps its agent for attribution. That is no longer an assignment. */
-export function actionDeleteRefusal(item: Pick<ActionItem, 'number' | 'status' | 'agentId'>): string | null {
-  if (item.status === 'active') return `#${item.number} is active. Unassign it or let the agent finish before deleting.`;
+function actionAssignmentRefusal(item: Pick<ActionItem, 'number' | 'status' | 'agentId'>, operation: 'deleting' | 'moving'): string | null {
+  if (item.status === 'active') return `#${item.number} is active. Unassign it or let the agent finish before ${operation}.`;
   if (item.status === 'assigned' || (item.status !== 'closed' && item.agentId)) {
-    return `#${item.number} is assigned. Unassign it before deleting.`;
+    return `#${item.number} is assigned. Unassign it before ${operation}.`;
   }
   return null;
+}
+
+export function actionDeleteRefusal(item: Pick<ActionItem, 'number' | 'status' | 'agentId'>): string | null {
+  return actionAssignmentRefusal(item, 'deleting');
+}
+
+export function actionMoveRefusal(item: Pick<ActionItem, 'number' | 'status' | 'agentId'>): string | null {
+  return actionAssignmentRefusal(item, 'moving');
 }
 
 export function actionGroupDeleteRefusal(group: Pick<ActionGroup, 'agentId' | 'items'>): string | null {

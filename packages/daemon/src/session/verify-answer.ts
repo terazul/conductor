@@ -915,6 +915,46 @@ async function main(): Promise<void> {
     codexRuntime.client = originalCodexClient;
   }
 
+  console.log('\nMoving Actions between groups');
+  const backlog = addActionGroup(db, projectId, 'Move source');
+  const destination = addActionGroup(db, projectId, 'Move destination');
+  const existing = addActionItem(db, destination.id, { name: 'Already in destination' });
+  const movable = addActionItem(db, backlog.id, { name: 'Move me', description: 'Keep my details', priority: 2, dependencies: [existing.number] });
+  const move = (item: ActionItem, groupId: string) =>
+    send<{ item: ActionItem }>('POST', `${acts}/items/${item.id}/move`, { groupId });
+  const moved = await move(movable, destination.id);
+  const groupAfter = (await snapshot()).projects.find((p) => p.id === projectId)?.actions;
+  check('moving an unassigned Action keeps its details and appends it to the destination',
+    moved.status === 200 && moved.body.item.id === movable.id && moved.body.item.number === movable.number &&
+    moved.body.item.description === movable.description && moved.body.item.priority === 2 &&
+    moved.body.item.waitingOn?.join() === String(existing.number) &&
+    groupAfter?.find((g) => g.id === destination.id)?.items.map((i) => i.id).join() === [existing.id, movable.id].join() &&
+    groupAfter?.find((g) => g.id === backlog.id)?.items.length === 0);
+  const groupWait = addActionItem(db, backlog.id, { name: 'After the whole source group', dependencies: 'group' });
+  const follower = addActionItem(db, destination.id, { name: 'After the group waiter', dependencies: [groupWait.number] });
+  check('moving a group dependency rejects a cycle without modifying either group',
+    (await move(groupWait, destination.id)).status === 400 &&
+    getActionItem(db, groupWait.id)?.groupId === backlog.id && getActionItem(db, follower.id)?.groupId === destination.id);
+  const claimed = addActionItem(db, backlog.id, { name: 'Claimed' });
+  const moveOwner = 'agt_move_owner';
+  agent(moveOwner);
+  assignActions(db, moveOwner, { itemId: claimed.id });
+  check('assigned Actions cannot be moved', (await move(claimed, destination.id)).status === 409);
+  callTool(moveOwner, 'action_next', {});
+  check('active Actions cannot be moved',
+    getActionItem(db, claimed.id)?.status === 'active' && (await move(claimed, destination.id)).status === 409);
+  callTool(moveOwner, 'action_close', { number: claimed.number, summary: 'Finished the work.' });
+  const archived = await move(claimed, destination.id);
+  check('closed Actions can be moved and retain their attribution and summary',
+    archived.status === 200 && archived.body.item.status === 'closed' && archived.body.item.agentId === moveOwner &&
+    archived.body.item.closeSummary === 'Finished the work.');
+  await send('PATCH', `${acts}/groups/${destination.id}`, { held: true });
+  assignActions(db, ownerB, { groupId: destination.id });
+  const toAssign = addActionItem(db, backlog.id, { name: 'Move to an assigned group' });
+  const inherited = await move(toAssign, destination.id);
+  check('an eligible Action moved into an assigned group picks up its destination agent',
+    inherited.status === 200 && inherited.body.item.status === 'assigned' && inherited.body.item.agentId === ownerB);
+
   await app.close();
   rmSync(ROOT, { recursive: true, force: true });
   console.log(
