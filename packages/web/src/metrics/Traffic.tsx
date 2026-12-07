@@ -3,6 +3,7 @@ import type { TrafficHistory } from '@conductor/shared';
 import { errorText } from '../lib/errors.js';
 import { api } from '../lib/feed.js';
 import { providerLabel } from '../lib/providers.js';
+import { normalizeTrafficHistory, type TrafficResponse } from './rules.js';
 import './traffic.css';
 
 const MINUTE = 60_000;
@@ -45,7 +46,7 @@ function bucketsFor(history: TrafficHistory, provider: string): Bucket[] {
 }
 
 export function Traffic({ fixture }: { fixture: boolean }) {
-  const [history, setHistory] = useState<TrafficHistory | null>(null);
+  const [history, setHistory] = useState<ReturnType<typeof normalizeTrafficHistory> | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [provider, setProvider] = useState('');
   const [selected, setSelected] = useState<number | null>(null);
@@ -64,10 +65,12 @@ export function Traffic({ fixture }: { fixture: boolean }) {
       try {
         const end = Date.now();
         const range = duration === 'custom' ? custom! : { start: end - Number(duration) * MINUTE, end };
-        const data = await api<TrafficHistory>(`/api/diagnostics/traffic?start=${range.start}&end=${range.end}`);
+        const response = await api<TrafficResponse>(`/api/diagnostics/traffic?start=${range.start}&end=${range.end}`);
         if (mounted) {
+          const data = normalizeTrafficHistory(response);
           setHistory(data);
           setNote(null);
+          if (data.hourlyOnly && duration !== '60') setDuration('60');
         }
       } catch (err) {
         if (mounted) setNote(errorText(err));
@@ -100,7 +103,7 @@ export function Traffic({ fixture }: { fixture: boolean }) {
     <div className="diag-traffic">
       <div className="diag-traffic-controls">
         <label>Time range{' '}
-          <select className="ui-select" value={duration} onChange={(event) => {
+          <select className="ui-select" value={duration} disabled={history?.hourlyOnly} onChange={(event) => {
             setDuration(event.target.value);
             setHistory(null);
             setSelected(null);
@@ -140,6 +143,7 @@ export function Traffic({ fixture }: { fixture: boolean }) {
       </form>}
       {rangeError && <p role="alert" className="diag-traffic-note">{rangeError}</p>}
       {note && <p role="status" className="diag-traffic-note">{history ? 'Showing the last available data. ' : ''}{note}</p>}
+      {history?.hourlyOnly && <p className="diag-traffic-note">The running daemon provides the last hour. More time ranges are available when it loads the updated version.</p>}
       {!history && !note && (duration !== 'custom' || custom) && <p role="status" className="diag-traffic-note">Loading traffic history…</p>}
       {history && <>
       <p className="diag-traffic-note">{time.format(history.start)} to {time.format(history.end)} · All projects</p>

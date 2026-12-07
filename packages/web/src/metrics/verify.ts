@@ -44,6 +44,7 @@ import {
   modelCell,
   modelName,
   monthlyBudgetCell,
+  normalizeTrafficHistory,
   otherEnginesRan,
   percent,
   projectChoices,
@@ -391,6 +392,24 @@ console.log('\n7 · the screen is registered, reachable on 8, and in both themes
   const route = src('./route.tsx');
   check('the screen draws the By project table from the store, for the chosen project', /projectSpendRows\(projects, useProjectSpend\(\), projectId\)/.test(route) && /<ProjectSpendTable rows=\{spendRows\} \/>/.test(route) && /<h2 className="mt-h">By project<\/h2>/.test(route));
   check('and over a budget is never a colour there: its cells carry no class', !/ProjectSpendTable[\s\S]*?className=\{[^}]*over/.test(route));
+}
+
+// A live browser can load the updated UI while the previous daemon is still running.
+{
+  const hour = { start: 1_796_666_400_000, end: 1_796_670_000_000, points: [] };
+  const legacy = normalizeTrafficHistory(hour);
+  check('legacy traffic history without a bucket size uses 60 one-minute buckets',
+    legacy.hourlyOnly && legacy.bucketMs === 60_000 && (legacy.end - legacy.start) / legacy.bucketMs === 60);
+  const current = normalizeTrafficHistory({ ...hour, bucketMs: 300_000 });
+  check('current traffic history preserves the daemon bucket size and range controls',
+    !current.hourlyOnly && current.bucketMs === 300_000);
+  let invalid = false;
+  try {
+    normalizeTrafficHistory({ ...hour, end: NaN });
+  } catch (err) {
+    invalid = err instanceof Error && err.message === 'The daemon returned an invalid traffic history.';
+  }
+  check('invalid traffic timestamps are rejected before rendering the chart', invalid);
 }
 
 console.log(
