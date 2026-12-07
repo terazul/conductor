@@ -33,9 +33,23 @@ import type {
   Project,
   ProjectSpend,
   ProviderSpend,
+  TrafficHistory,
 } from '@conductor/shared';
 import { providerBudgetLabel } from '@conductor/shared';
 import { providerLabel, tokenWords } from '../lib/providers.js';
+
+export type TrafficResponse = Omit<TrafficHistory, 'bucketMs'> & { bucketMs?: number };
+
+/** Older daemons always return an hour of one-minute buckets and omit the bucket size. */
+export function normalizeTrafficHistory(response: TrafficResponse): TrafficHistory & { hourlyOnly: boolean } {
+  const { start, end, points, bucketMs = 60_000 } = response;
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start ||
+      !Number.isFinite(new Date(end).getTime()) || !Number.isSafeInteger(bucketMs) || bucketMs <= 0 ||
+      Math.ceil((end - start) / bucketMs) > 120 || !Array.isArray(points)) {
+    throw new Error('The daemon returned an invalid traffic history.');
+  }
+  return { start, end, points, bucketMs, hourlyOnly: response.bucketMs === undefined };
+}
 
 export const RANGES: ReadonlyArray<{ id: MetricsRange; label: string; title: string }> = [
   { id: 'today', label: 'Today', title: "Midnight to now, in the daemon's time zone" },
