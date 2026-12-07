@@ -82,6 +82,7 @@ import {
   deleteActionItems,
   getActionGroup,
   getActionItem,
+  moveActionItem,
   orderActionItems,
   reopenActionItem,
   unassignActions,
@@ -863,6 +864,19 @@ export default async function sessionRoutes(app: FastifyInstance): Promise<void>
       // Off hold and back with an agent: told, as a new one is.
       if (was.status === 'hold' && item.status === 'assigned' && item.agentId) {
         nudge(req.params.projectId, item.agentId, getActionGroup(db, item.groupId)!, `The user took #${item.number} ${item.name} off hold.`, item.number);
+      }
+      return { item, project: sendProject(req.params.projectId) };
+    }),
+  );
+  app.post<Iid>('/api/projects/:projectId/actions/items/:itemId/move', async (req, reply) =>
+    acting(reply, req.params.projectId, () => {
+      const was = itemIn(req.params.projectId, req.params.itemId);
+      const { groupId } = (req.body ?? {}) as { groupId?: unknown };
+      if (typeof groupId !== 'string' || !groupId) throw new ActionError('Choose a destination group.');
+      const group = groupIn(req.params.projectId, groupId);
+      const item = moveActionItem(db, was, group);
+      if (was.groupId !== group.id && item.status === 'assigned' && item.agentId && !item.waitingOn?.length) {
+        nudge(req.params.projectId, item.agentId, group, `The user moved #${item.number} ${item.name} into the Action group "${group.name}", which is yours.`, item.number);
       }
       return { item, project: sendProject(req.params.projectId) };
     }),
