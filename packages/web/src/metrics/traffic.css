@@ -45,7 +45,6 @@
 
 .diag-traffic-bars {
   display: grid;
-  grid-template-columns: repeat(60, minmax(0, 1fr));
   gap: 1px;
   height: 44px;
   margin-top: 5px;

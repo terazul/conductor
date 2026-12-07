@@ -180,14 +180,14 @@ async function main(): Promise<void> {
   await send('POST', '/api/agents/agt_q/message', { text: 'design the store' });
   await until(() => runs.length === 1);
   const live = runs[0]!;
-  check('one slot of one in use while it works', sup.slots.used === 1 && sup.slots.total === 1, JSON.stringify(sup.slots));
+  check('one slot of one in use while it works', sup.slots.used === 1 && sup.slots.total === 1 && sup.slots.agentIds.join() === 'agt_q', JSON.stringify(sup.slots));
   const reply = live.options.canUseTool?.('AskUserQuestion', input, { signal, toolUseID: 'tu_live', suggestions: [] } as never) as
     | Promise<{ behavior: string; updatedInput?: { answers?: Record<string, string> } }>
     | undefined;
   await until(() => getAgent(db, 'agt_q')?.blockMode === 'held');
   await settle(400);
   check('with no page open, a question is still held, not put aside', getAgent(db, 'agt_q')?.blockMode === 'held' && !live.finished);
-  check('and takes no slot while it waits', sup.slots.used === 0, JSON.stringify(sup.slots));
+  check('and takes no slot while it waits', sup.slots.used === 0 && sup.slots.agentIds.length === 0, JSON.stringify(sup.slots));
   agent('agt_next', { status: 'queued' });
   sup.pump();
   check('so queued work starts in the slot it gave up', await until(() => getAgent(db, 'agt_next')?.status === 'working'), String(getAgent(db, 'agt_next')?.status));

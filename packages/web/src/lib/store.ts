@@ -60,7 +60,7 @@ interface State {
   servers: DevServer[];
   /** What needs you besides a pending request, as the daemon last said. Amendment 28. */
   alerts: Alert[];
-  slots: { used: number; total: number };
+  slots: Snapshot['slots'];
   costToday: number;
   /** The fleet's all-time spend (Amendment 146); null when the daemon has not said (one from before it). */
   costTotal: number | null;

@@ -6,7 +6,10 @@ import { providerLabel } from '../lib/providers.js';
 import './traffic.css';
 
 const MINUTE = 60_000;
-const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+const time = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+const axisTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+const axisDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const ranges = [{ value: 15, label: '15 minutes' }, { value: 60, label: '1 hour' }, { value: 360, label: '6 hours' }, { value: 1440, label: '24 hours' }];
 const count = new Intl.NumberFormat();
 const providerName = (id: string) => id === 'unknown' ? 'Unknown provider' : providerLabel(id);
 
@@ -30,12 +33,12 @@ type Series = (typeof series)[number];
 type Bucket = Record<Series['key'], number>;
 
 function bucketsFor(history: TrafficHistory, provider: string): Bucket[] {
-  const buckets = Array.from({ length: (history.end - history.start) / MINUTE }, (): Bucket => ({
+  const buckets = Array.from({ length: Math.ceil((history.end - history.start) / history.bucketMs) }, (): Bucket => ({
     input: 0, output: 0, reports: 0, retries: 0, messages: 0, replies: 0, tools: 0, requests: 0,
   }));
   for (const point of history.points) {
     if (provider && point.provider !== null && point.provider !== provider) continue;
-    const bucket = buckets[(point.minute - history.start) / MINUTE];
+    const bucket = buckets[(point.minute - history.start) / history.bucketMs];
     if (bucket) for (const { key } of series) bucket[key] += point[key];
   }
   return buckets;
@@ -46,14 +49,22 @@ export function Traffic({ fixture }: { fixture: boolean }) {
   const [note, setNote] = useState<string | null>(null);
   const [provider, setProvider] = useState('');
   const [selected, setSelected] = useState<number | null>(null);
+  const [duration, setDuration] = useState('60');
+  const [paused, setPaused] = useState(false);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [custom, setCustom] = useState<{ start: number; end: number } | null>(null);
+  const [rangeError, setRangeError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (fixture) return;
+    if (fixture || paused || (duration === 'custom' && !custom)) return;
     let mounted = true;
     let timer: ReturnType<typeof setTimeout>;
     async function load() {
       try {
-        const data = await api<TrafficHistory>('/api/diagnostics/traffic');
+        const end = Date.now();
+        const range = duration === 'custom' ? custom! : { start: end - Number(duration) * MINUTE, end };
+        const data = await api<TrafficHistory>(`/api/diagnostics/traffic?start=${range.start}&end=${range.end}`);
         if (mounted) {
           setHistory(data);
           setNote(null);
@@ -61,7 +72,7 @@ export function Traffic({ fixture }: { fixture: boolean }) {
       } catch (err) {
         if (mounted) setNote(errorText(err));
       } finally {
-        if (mounted) timer = setTimeout(() => void load(), 10_000);
+        if (mounted && duration !== 'custom') timer = setTimeout(() => void load(), 10_000);
       }
     }
     void load();
@@ -69,7 +80,7 @@ export function Traffic({ fixture }: { fixture: boolean }) {
       mounted = false;
       clearTimeout(timer);
     };
-  }, [fixture]);
+  }, [fixture, duration, paused, custom]);
 
   const providers = useMemo(
     () => [...new Set(history?.points.flatMap((p) => p.provider === null ? [] : [p.provider]))].sort(),
@@ -79,15 +90,30 @@ export function Traffic({ fixture }: { fixture: boolean }) {
   const buckets = useMemo(() => history ? bucketsFor(history, filter) : [], [history, filter]);
 
   if (fixture) return <p className="diag-traffic-note">Traffic history is available when connected to the daemon.</p>;
-  if (!history) return <p className="diag-traffic-note" role="status">{note ?? 'Loading traffic history…'}</p>;
-
-  const last = history.end - MINUTE;
-  const active = selected === null ? last : Math.min(last, Math.max(history.start, selected));
-  const activeIndex = (active - history.start) / MINUTE;
+  const activeIndex = history && selected !== null
+    ? Math.min(buckets.length - 1, Math.max(0, Math.floor((selected - history.start) / history.bucketMs)))
+    : buckets.length - 1;
+  const active = history && history.start + activeIndex * history.bucketMs;
+  const interval = history && active !== null ? `${time.format(active)} to ${time.format(Math.min(history.end, active + history.bucketMs))}` : '';
+  const axis = history && new Date(history.start).toDateString() !== new Date(history.end).toDateString() ? axisDate : axisTime;
   return (
     <div className="diag-traffic">
       <div className="diag-traffic-controls">
-        <span>Last 60 minutes · all projects</span>
+        <label>Time range{' '}
+          <select className="ui-select" value={duration} onChange={(event) => {
+            setDuration(event.target.value);
+            setHistory(null);
+            setSelected(null);
+            setCustom(null);
+            setPaused(false);
+            setNote(null);
+            setRangeError(null);
+          }}>
+            {ranges.map((range) => <option key={range.value} value={range.value}>{range.label}</option>)}
+            <option value="custom">Custom</option>
+          </select>
+        </label>
+        {duration !== 'custom' && <button type="button" className="mt-btn" disabled={!history} onClick={() => setPaused(!paused)}>{paused ? 'Resume live' : 'Pause live'}</button>}
         <label>Provider{' '}
           <select className="ui-select" value={filter} onChange={(event) => setProvider(event.target.value)}>
             <option value="">All providers</option>
@@ -95,28 +121,50 @@ export function Traffic({ fixture }: { fixture: boolean }) {
           </select>
         </label>
       </div>
-      {note && <p role="status" className="diag-traffic-note">Refresh failed. Showing the last available data. {note}</p>}
+      {duration === 'custom' && <form className="diag-traffic-controls" onSubmit={(event) => {
+        event.preventDefault();
+        const start = Date.parse(from), end = Date.parse(to);
+        if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end > Date.now() || end - start > 7 * 1440 * MINUTE) {
+          setRangeError('Choose a range of up to seven days ending at or before now.');
+          return;
+        }
+        setRangeError(null);
+        setNote(null);
+        setHistory(null);
+        setSelected(null);
+        setCustom({ start, end });
+      }}>
+        <label>Start <input type="datetime-local" required value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label>End <input type="datetime-local" required value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <button type="submit" className="mt-btn">Apply range</button>
+      </form>}
+      {rangeError && <p role="alert" className="diag-traffic-note">{rangeError}</p>}
+      {note && <p role="status" className="diag-traffic-note">{history ? 'Showing the last available data. ' : ''}{note}</p>}
+      {!history && !note && (duration !== 'custom' || custom) && <p role="status" className="diag-traffic-note">Loading traffic history…</p>}
+      {history && <>
+      <p className="diag-traffic-note">{time.format(history.start)} to {time.format(history.end)} · All projects</p>
       <Plot title="Provider tokens" series={tokens} buckets={buckets} active={activeIndex} />
       <Plot title="Provider reports and retries" series={signals} buckets={buckets} active={activeIndex} />
       <Plot title="Conductor activity" series={activity} buckets={buckets} active={activeIndex} />
       <div className="diag-traffic-times">
-        {[history.start, history.start + 30 * MINUTE, last].map((minute) => <span key={minute}>{time.format(minute)}</span>)}
+        {[history.start, history.start + (history.end - history.start) / 2, history.end].map((minute) => <span key={minute}>{axis.format(minute)}</span>)}
       </div>
       <label className="diag-traffic-controls">
-        Inspect minute · {time.format(active)}
+        Inspect · {interval}
         <input
           type="range"
           min={0}
           max={buckets.length - 1}
           value={activeIndex}
-          aria-valuetext={time.format(active)}
+          aria-valuetext={interval}
           onChange={(event) => {
-            const minute = history.start + event.target.valueAsNumber * MINUTE;
-            setSelected(minute === last ? null : minute);
+            const index = event.target.valueAsNumber;
+            setSelected(index === buckets.length - 1 ? null : history.start + index * history.bucketMs);
           }}
         />
       </label>
       <p className="diag-traffic-note">Tokens are recorded when providers report usage. Earlier events may only show a usage report.</p>
+      </>}
     </div>
   );
 }
@@ -138,7 +186,7 @@ function Plot({ title, series, buckets, active }: {
           ))}
         </div>
       </div>
-      <div className="diag-traffic-bars" aria-hidden="true">
+      <div className="diag-traffic-bars" style={{ gridTemplateColumns: `repeat(${buckets.length}, minmax(0, 1fr))` }} aria-hidden="true">
         {buckets.map((bucket, i) => (
           <div key={i} className="diag-traffic-minute" data-active={i === active}>
             {series.map(({ key, color }) => bucket[key] > 0 && (

@@ -32,7 +32,7 @@ import { useAlerts, useFeedStatus, useMonthCorrection, useNeedsAlerts, usePendin
 import { alertWord, isOutage } from './describe.js';
 import { providerLabel } from '../lib/providers.js';
 import { openAttention } from './nav.js';
-import { navigate } from '../lib/nav.js';
+import { hrefFor, navigate } from '../lib/nav.js';
 import { NEEDS_ALL_KEY } from './navorder.js';
 import { readSetting, useSetting, writeSetting } from '../lib/settings.js';
 import { Navigator, useRoute } from './Navigator.js';
@@ -291,9 +291,9 @@ function StatusBar() {
           </button>
         ))}
         <span>seq {seq}</span>
-        <span>
+        <a className="sh-slot-link" href={hrefFor('metrics', { section: 'slots' })}>
           {slots.used}/{slots.total} agent slots
-        </span>
+        </a>
         <DailySpend costToday={costToday} costMonth={costMonth} />
         {build && (
           <span className="sh-build" data-behind={build.behind} title={buildTitle(build)}>
