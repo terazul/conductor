@@ -26,8 +26,9 @@ import { modelSources } from './models.js';
 import { sdk } from './runner.js';
 import { alerts } from './alerts.js';
 import { cleanedByFinish, finishAlerts, finishJob, NO_TEST_COMMAND, recoverFinishes, runTestCommand, STARTED_AGAIN, stopRunningTests, testEnv } from './finish.js';
-import { DEFAULT_AUTONOMY, getAgent, getJob, insertAgent, insertJob, setAgentStatus, setJobStatus } from './store.js';
+import { DEFAULT_AUTONOMY, getAgent, getJob, insertAgent, insertJob, setAgentAutonomy, setAgentStatus, setJobStatus } from './store.js';
 import { FINISH_WAIT_NOTE, supervisor } from './supervisor.js';
+import { serveCodexGithub } from './backends/codex-github.js';
 
 modelSources.gateway = () => Promise.reject(new Error('verify asked the real model API'));
 modelSources.claudeCode = () => Promise.reject(new Error('verify started a real Claude Code'));
@@ -294,6 +295,39 @@ async function main(): Promise<void> {
   check('with merge off, the job branch is pushed, and main is not', bare('refs/heads/conductor/job_p2') === git(ROOT, 'rev-parse', 'conductor/job_p2') && bare('main') === mainP2, noteOf('agt_job_p2'));
   check('and the card still offers the merge', cardFor('job_p2', 'finished') !== undefined);
 
+  const pushAgentId = 'agt_job_p2';
+  const configurePush = (push: boolean) => setAgentAutonomy(db, pushAgentId, {
+    ...getAgent(db, pushAgentId)!.autonomy, mode: 'bypassPermissions', allowGithub: true, whenDone: push ? { push: true } : {},
+  });
+  configurePush(true);
+  git(ROOT, 'remote', 'set-url', 'origin', 'https://github.com/example/finish-verify.git');
+  const approvals: string[] = [];
+  const github = await serveCodexGithub(db, {
+    agentId: pushAgentId, jobId: 'job_p2', projectId, worktreePath: wt('job_p2'), model: 'gpt-5',
+    autonomy: getAgent(db, pushAgentId)!.autonomy, spentUsd: 0,
+  }, async (name) => {
+    approvals.push(name);
+    return { behavior: 'deny', message: 'Test denial' };
+  });
+  const githubCall = async (name: string, args = {}) => {
+    const response = await fetch(github.url, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+    return (await response.json() as { result: { isError?: boolean; content: { text: string }[] } }).result;
+  };
+  try {
+    const deferred = await githubCall('github_push');
+    check('GitHub push defers to When done with no extra approval or immediate push', !deferred.isError &&
+      deferred.content[0]!.text.includes('No push has run from this call') && approvals.length === 0);
+    await githubCall('github_commit', { message: 'Test', paths: ['README.md'] });
+    await githubCall('github_open_pull_request', { title: 'Review', body: 'Test' });
+    configurePush(false);
+    await githubCall('github_push');
+    check('commits, PRs and a push with When done off retain their independent approvals',
+      approvals.join() === 'github_commit,github_open_pull_request,github_push', approvals.join());
+  } finally {
+    github.close();
+    git(ROOT, 'remote', 'set-url', 'origin', BARE);
+  }
+
   // ───────────────────────────────────────────────────────────────────────────
   console.log('\n7 · all five, in order');
   await setTest('echo all good');
@@ -303,7 +337,7 @@ async function main(): Promise<void> {
   const allMerge = short('main');
   check('with push enabled, the agent leaves the end-of-job push to Conductor',
     systemPrompts.at(-1)?.includes('When done → push is enabled for this job.') === true &&
-    systemPrompts.at(-1)?.includes('unless the user separately asks for a push before the job finishes.') === true);
+    systemPrompts.at(-1)?.includes('The GitHub push tool defers to the configured finish workflow.') === true);
   const allNote = noteOf('agt_job_all') ?? '';
   check(
     'one note, each step in order',

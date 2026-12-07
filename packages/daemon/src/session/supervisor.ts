@@ -1172,7 +1172,7 @@ export class Supervisor implements AgentControl {
       !pipeline && resuming && helperCap > 0 && orchestratorSection(agent.role, helperCap),
       push && 'When done → push is enabled for this job. Conductor will push to origin after the whole job finishes ' +
         'and any earlier enabled steps succeed. Leave the push to Conductor and finish your turn without calling ' +
-        'github_push or git push, unless the user separately asks for a push before the job finishes.',
+        'github_push or git push. The GitHub push tool defers to the configured finish workflow.',
     ].filter(Boolean).join('\n\n');
     return {
       ...(systemPrompt ? { systemPrompt } : {}),

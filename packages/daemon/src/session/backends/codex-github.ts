@@ -4,9 +4,10 @@ import { createServer, type IncomingMessage } from 'node:http';
 import { relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import type { Db } from '../../db/index.js';
+import { jobWhenDone } from '@conductor/shared';
 import { git, gitBoth } from '../../workspace/git.js';
 import type { PermissionDecision, RunnerScope } from '../backend.js';
-import { getAgent, getJob, getProject } from '../store.js';
+import { agentsForJob, getAgent, getJob, getProject } from '../store.js';
 import { array, type Json, object, string } from './codex-client.js';
 
 const exec = promisify(execFile);
@@ -31,7 +32,7 @@ const writes = [
   tool('github_commit', 'Commit the specified changed files on this job’s worktree branch.', {
     message: str, paths: { type: 'array', items: str, minItems: 1, maxItems: 100 },
   }, ['message', 'paths']),
-  tool('github_push', 'Push this job’s committed worktree branch to its configured GitHub origin. No force-push.'),
+  tool('github_push', 'Push this job’s committed branch to its GitHub origin. When done → Push uses Conductor’s existing finish workflow instead. No force-push.'),
   tool('github_open_pull_request', 'Open a pull request from this job’s already-pushed branch into the project’s default branch.', {
     title: str, body: str, draft: { type: 'boolean' },
   }, ['title', 'body']),
@@ -155,6 +156,9 @@ export async function serveCodexGithub(db: Db, scope: RunnerScope, approve: Appr
       if (urls.length !== 1) throw new Error('Origin must have exactly one push URL.');
       push = await githubRemote(urls[0]!);
       if (push.repo.toLowerCase() !== remote.repo.toLowerCase()) throw new Error('Origin fetch and push must target the same GitHub repository.');
+      if (name === 'github_push' && jobWhenDone(agentsForJob(db, scope.jobId)).push) {
+        return 'When done → Push is already enabled. Conductor will handle the push to origin after the job finishes and the earlier enabled steps succeed. No push has run from this call.';
+      }
       if (name === 'github_open_pull_request') {
         const title = boundedText(input.title, 'pull request title', 256);
         const body = boundedText(input.body, 'pull request body', 20_000);
