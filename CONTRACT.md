@@ -200,6 +200,17 @@ path; and precedence is `deny` > `defer` > `ask` > `allow`.
 because Amendment 148 was published first from another session. Their commit messages keep the
 old numbers.*
 
+### Amendment 245 — **The month's line in Settings is lit, in a box of its own**
+
+Asked 9 Dec: *"make the settings → this month $610.00 (corrected +$124.16 from $485.84 counted, set 08:42) · change ·
+clear highlighted, it is hard to find"*. Amendment 206's line under the monthly budget was `st-dim`, one more grey
+line among the budgets' notes. `MonthCorrectionLine` (`shell/monthfix.tsx`) now draws it, closed and open, as
+`st-monthfix` alone: a box edged and tinted in `--live`, the green its links and the status bar's **\*** already use,
+in the ink and size of the fields (`settings/settings.css`). The words, links and field are unchanged. Web only.
+
+**Verified:** `lib/verify.ts` §52: the line, with and without a correction and open, is a `<p class="st-monthfix">`
+with no `st-dim` in the component, and the stylesheet gives `.st-monthfix` its edge, tint and ink. `make test` green.
+
 ### Amendment 244 — **On Codex the orchestrated pipeline is one agent with plain helpers**
 
 Asked 3 Dec: *"when i select codex and orchestrator it asks for helper number but there is not place to add it"*.

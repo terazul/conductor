@@ -1656,7 +1656,7 @@ once adds up quickly.
   1st, in local time. A project can have its own, from its Fleet card's **Edit**. Reaching either is
   a **Monthly budget** card in Needs You, and nothing else: agents keep going.
 - **When the AI gateway says a different month**, set Conductor's to it. Under the monthly budget
-  in Settings, the line **this month $X · match the AI gateway** opens **the gateway says $ [ ] ·
+  in Settings, the line **this month $X · match the AI gateway**, in a green-edged box of its own, opens **the gateway says $ [ ] ·
   set · cancel**: type the gateway's figure for this month and **set**. Conductor keeps the
   difference as a correction and counts on top of it, so the next spend adds to the gateway's
   figure. The line then says **this month $52.40 (corrected +$12.40 from $40.00 counted, set 9 Nov

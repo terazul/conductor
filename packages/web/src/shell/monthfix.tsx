@@ -64,7 +64,8 @@ export function MonthFigure({
 
 /**
  * Settings' line under the monthly budget: `this month $X · match the AI gateway`, which opens
- * `the gateway says $ [ ] · set · cancel`; with a correction, what it is, `· change · clear`.
+ * `the gateway says $ [ ] · set · cancel`; with a correction, what it is, `· change · clear`. In a
+ * box of its own, lit, rather than one more dim line, which was hard to find (Amendment 245).
  * `send` is `sendMonthCorrection` on the page; the new month comes back on the feed.
  */
 export function MonthCorrectionLine({
@@ -112,7 +113,7 @@ export function MonthCorrectionLine({
   return (
     <>
       {open ? (
-        <p className="st-dim st-monthfix" role="group" aria-label="match the AI gateway">
+        <p className="st-monthfix" role="group" aria-label="match the AI gateway">
           the gateway says ${' '}
           <input
             inputMode="decimal"
@@ -138,7 +139,7 @@ export function MonthCorrectionLine({
           </button>
         </p>
       ) : (
-        <p className="st-dim st-monthfix">
+        <p className="st-monthfix">
           {monthCorrectionWords(costMonth, correction, now)} ·{' '}
           {correction === null ? (
             <button type="button" className="st-link" onClick={() => setOpen(true)}>
