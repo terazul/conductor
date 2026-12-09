@@ -230,6 +230,18 @@
   cursor: default;
 }
 
+/* Lit, not dim: it sat among the dim lines under the budgets and was hard to find (Amendment 245). */
+.st-monthfix {
+  margin: 8px 0 4px;
+  padding: 7px 12px;
+  border: 1px solid color-mix(in srgb, var(--live) 45%, transparent);
+  border-left-width: 3px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--live) 12%, var(--surf2));
+  color: var(--ink);
+  font-size: var(--fs-md);
+}
+
 .st-monthfix-input {
   width: 8em;
   font-family: var(--mono);

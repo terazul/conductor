@@ -2947,6 +2947,14 @@ await (async () => {
   const settings = src('../settings/route.tsx');
   check('Settings draws the line under the monthly budget, once the daemon says a month', /\{costMonth !== null && <MonthCorrectionLine costMonth=\{costMonth\} correction=\{correction\} \/>\}/.test(settings));
   check('its links and field have their look', /\.st-link \{/.test(src('../settings/settings.css')) && /\.st-monthfix-input \{/.test(src('../settings/settings.css')));
+  // Lit in a box of its own, not one more dim line under the budgets, where it was hard to find (Amendment 245).
+  check(
+    'the line is in a lit box, not dim, closed and open alike',
+    shown.startsWith('<p class="st-monthfix">') && offer.startsWith('<p class="st-monthfix">') && field.startsWith('<p class="st-monthfix" role="group"') &&
+      !src('../shell/monthfix.tsx').includes('st-dim') &&
+      /\.st-monthfix \{[^}]*border: 1px solid color-mix\(in srgb, var\(--live\) 45%, transparent\);[^}]*background: color-mix\(in srgb, var\(--live\) 12%, var\(--surf2\)\);[^}]*color: var\(--ink\);/.test(src('../settings/settings.css')),
+    shown,
+  );
 
   // ── the store ──
   let k = 0;
