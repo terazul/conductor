@@ -57,7 +57,7 @@ export type AlertAction =
   /** A due note (Amendment 63): tick it done, or go to its project. */
   | { id: 'note_done'; projectId: string; noteId: string }
   | { id: 'project'; projectId: string }
-  | { id: 'dismiss' }
+  | { id: 'dismiss'; keepOnHold?: true }
   | { id: 'complete_step'; alertId: string }
   /**
    * An agent that stopped with an Action still Active (Amendment 230): tell it to carry on with it,
@@ -230,10 +230,12 @@ export function alertActions(alert: Alert, agents: readonly Agent[]): AlertActio
         dismiss,
       ];
 
-    case 'action_blocked':
+    case 'action_blocked': {
       // Blocked, with what it needs on the card (Amendment 231). Taking it off hold tells its agent.
-      if (alert.actionNumber === undefined || !alert.actionItemId || !alert.projectId) return open;
-      return [{ id: 'action_unhold', projectId: alert.projectId, itemId: alert.actionItemId, number: alert.actionNumber }, ...open];
+      const keepOnHold = { id: 'dismiss', keepOnHold: true } as const;
+      if (alert.actionNumber === undefined || !alert.actionItemId || !alert.projectId) return [...open, keepOnHold];
+      return [{ id: 'action_unhold', projectId: alert.projectId, itemId: alert.actionItemId, number: alert.actionNumber }, ...open, keepOnHold];
+    }
 
     case 'handoff_held':
       // The agent is done and the ones after it wait (Amendment 104). Handing off, with the

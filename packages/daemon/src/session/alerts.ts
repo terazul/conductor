@@ -326,7 +326,7 @@ export class Alerts {
   /** False when there is no such open alert. */
   dismiss(id: string): boolean {
     const alert = this.list().find((a) => a.id === id);
-    if (!alert || alert.kind === 'action_blocked') return false;
+    if (!alert) return false;
     if (alert.kind === 'turn_manual') {
       if (!alert.confirmationError || alert.confirmationPending) return false;
       clearTurnOutcome(this.#db, id);
