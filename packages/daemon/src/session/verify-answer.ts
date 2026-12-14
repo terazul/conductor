@@ -308,6 +308,12 @@ async function main(): Promise<void> {
     blocked.length === 1 && blocked[0]?.actionNumber === later.number && blocked[0].projectId === projectId && blocked[0].detail === reason);
   runs[first + 4]!.finish();
   await until(() => getAgent(db, developer)?.status === 'done');
+  const dismissed = await send('POST', `/api/alerts/${encodeURIComponent(blocked[0]!.id)}/dismiss`);
+  check('dismissing a blocked alert keeps the Action on hold with its reason and does not wake the agent',
+    dismissed.status === 204 && getActionItem(db, later.id)?.status === 'hold' &&
+    getActionItem(db, later.id)?.blockedReason === reason && runs.length === first + 5 &&
+    !(await snapshot()).alerts.some((a) => a.id === blocked[0]?.id) &&
+    !new Alerts(db).list().some((a) => a.id === blocked[0]?.id));
   const resumed = await send<{ item: ActionItem }>('PATCH', `${acts}/items/${later.id}`, { held: false });
   check('taking the Action off hold clears the blocked entry and reminds the agent how to ask',
     resumed.body.item.status === 'assigned' && !(await snapshot()).alerts.some((a) => a.id === blocked[0]?.id) &&

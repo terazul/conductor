@@ -151,7 +151,11 @@ check('and draws Blocked, in amber, for both', /i\.blocked \? 'Blocked' : ITEM_S
 check('the Actions screen shows Blocked and the reason', /'Blocked'|>\s*Blocked\s*</.test(src('./route.tsx')) && /<b>blocked:<\/b> \{blocked\}/.test(src('./route.tsx')));
 const blockedCard = { ...stall, id: 'action_blocked:i5:t', kind: 'action_blocked' as const, cause: 'blocked', detail: 'Needs an MX record.' };
 check('Needs You: who is blocked on which, and it needs you', JSON.stringify(alertTitle(blockedCard, [devAgent])) === JSON.stringify({ head: 'developer', subject: 'is blocked on #5 Paste a reservation and needs you' }));
-check('its button takes it off hold, which tells the agent', alertActions(blockedCard, [devAgent]).map((a) => a.id).join() === 'action_unhold,open' && /case 'action_unhold':[\s\S]{0,200}patchItem\(a\.projectId, a\.itemId, \{ held: false \}\)/.test(src('../attention/AlertCard.tsx')));
+const blockedButtons = alertActions(blockedCard, [devAgent]);
+check('the blocked card can resume the Action or dismiss it while it stays on hold',
+  blockedButtons.map((a) => a.id).join() === 'action_unhold,open,dismiss' &&
+  blockedButtons.some((a) => a.id === 'dismiss' && a.keepOnHold) &&
+  /case 'action_unhold':[\s\S]{0,200}patchItem\(a\.projectId, a\.itemId, \{ held: false \}\)/.test(src('../attention/AlertCard.tsx')));
 
 console.log('\n11 · deleting several at once (Action #5)');
 const scr = src('./route.tsx');

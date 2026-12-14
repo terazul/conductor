@@ -505,7 +505,7 @@ function labelOf(a: AlertAction): string {
     case 'project':
       return 'open project';
     case 'dismiss':
-      return 'dismiss';
+      return a.keepOnHold ? 'Dismiss and keep on hold' : 'dismiss';
     case 'retry_now':
       return 'retry now';
     case 'stop_retrying':
@@ -544,7 +544,7 @@ function titleOf(a: AlertAction): string | undefined {
     case 'restore_only':
       return "Put the job's worktree back on its branch (or from main if the branch is gone). Its conversation is kept; your message waits in its box";
     case 'dismiss':
-      return 'Put it away. It comes back only if this happens again.';
+      return a.keepOnHold ? 'Dismiss this alert and keep the Action on hold.' : 'Put it away. It comes back only if this happens again.';
     case 'action_carry_on':
       return 'Open a session for this Action with its assigned agent';
     case 'action_hold':
