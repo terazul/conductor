@@ -3092,8 +3092,11 @@ await (async () => {
 
   // ── its title ──
   check('its title names the maker, the model and the engine: "OpenAI gpt-5 · via Copilot"', sourceTitle({ model: 'gpt-5', provider: 'copilot' }) === 'OpenAI gpt-5 · via Copilot', sourceTitle({ model: 'gpt-5', provider: 'copilot' }));
-  check('…"Claude opus-5-5" on the Claude engine, the id shortened as everywhere', sourceTitle({ model: 'us.anthropic.claude-opus-5-5' }) === 'Claude opus-5-5', sourceTitle({ model: 'us.anthropic.claude-opus-5-5' }));
-  check('…and Claude through another engine says which', sourceTitle({ model: 'claude-sonnet-4-5', provider: 'copilot' }) === 'Claude sonnet-4-5 · via Copilot');
+  check('Opus uses A for Anthropic across providers and model ID formats',
+    ['claude-opus-5-5', 'us.anthropic.claude-opus-5-5', 'anthropic/claude-opus-5-5', 'opus-5-5']
+      .every((model) => sourceOf({ model, provider: 'openrouter' }).mark === 'A') &&
+    sourceTitle({ model: 'us.anthropic.claude-opus-5-5' }) === 'Anthropic opus-5-5');
+  check('…and an Anthropic model through another engine says which', sourceTitle({ model: 'claude-sonnet-4-5', provider: 'copilot' }) === 'Anthropic sonnet-4-5 · via Copilot');
   check("…an OpenRouter id without its prefix, and an engine's own mark without a second via", sourceTitle({ model: 'x-ai/grok-4', provider: 'openrouter' }) === 'xAI grok-4 · via OpenRouter' && sourceTitle({ model: 'some-model', provider: 'copilot' }) === 'Copilot some-model', sourceTitle({ model: 'some-model', provider: 'copilot' }));
 
   // ── the mark ──
