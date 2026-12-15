@@ -215,7 +215,6 @@ check('choosing in the navigator keeps the screen you are on, now on that projec
 const navTsx = src('../shell/Navigator.tsx');
 check('the navigator has All projects first, and a project\'s name selects it', /'✓ All projects' : 'All projects'\}<\/span>/.test(navTsx) && /onClick=\{\(\) => selectProject\(null, route, agents\)\}/.test(navTsx) && /onSelect=\{\(\) => selectProject\(p\.id, route, agents\)\}/.test(navTsx));
 const follows: [string, RegExp][] = [
-  ['../fleet/fleet.tsx', /\.filter\(\(p\) => inScope\(p\.id, scope\)\)/],
   ['../fleet/project.tsx', /known\(scope \?\? undefined\)/],
   ['../attention/route.tsx', /allPending\.filter\(\(r\) => inScope\(r\.projectId, scope\)\)/],
   ['../files/route.tsx', /const scope = liveScope\(useScope\(\), projects\);/],
@@ -225,7 +224,8 @@ const follows: [string, RegExp][] = [
   ['../repeating/route.tsx', /inScope\(p\.id, scope\)/],
   ['../metrics/route.tsx', /liveScope\(useScope\(\), projects\)/],
 ];
-check('every screen follows it: Fleet, Project, Actions, Needs you, Files, Branches, Preview, Notes, Repeating, Metrics', follows.every(([f, re]) => re.test(src(f))), follows.filter(([f, re]) => !re.test(src(f))).map(([f]) => f).join());
+check('project-scoped screens follow the navigator selection', follows.every(([f, re]) => re.test(src(f))), follows.filter(([f, re]) => !re.test(src(f))).map(([f]) => f).join());
+check('Fleet sorts all projects independently of the navigator selection', /const shown = sortProjects\(projects, sort, order, facts\);/.test(src('../fleet/fleet.tsx')));
 check('and none keeps a project picker of its own', ['../files/route.tsx', '../notes/route.tsx', '../metrics/route.tsx'].every((f) => !/aria-label="project"/.test(src(f))) && !/Choose one to see its branches/.test(src('../branches/route.tsx')));
 
 console.log('\n16 · the groups column is resizable (Amendment 237)');
