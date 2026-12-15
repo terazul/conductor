@@ -164,7 +164,7 @@ function useReload<T>(
 
   useEffect(() => {
     if (!key) {
-      setState({ key: null, ...idle<T>() });
+      setState((s) => s.key === null && !s.loading ? s : { key: null, ...idle<T>() });
       return;
     }
     const ticket = ++latest.current;
@@ -201,12 +201,14 @@ function useReload<T>(
 
   const fresh = state.key === key;
   const kept = !fresh && key ? (cache?.get(key) ?? null) : null;
+  const reload = useCallback(() => setNonce((n) => n + 1), []);
+  if (!key) return { ...idle<T>(), reload };
   return {
     data: fresh ? state.data : kept,
     error: fresh ? state.error : null,
     status: fresh ? state.status : null,
     loading: !fresh || state.loading,
-    reload: useCallback(() => setNonce((n) => n + 1), []),
+    reload,
   };
 }
 
@@ -214,8 +216,12 @@ function useReload<T>(
  * Count of events that invalidate the tree, plus refreshes asked for. Cheap, stable,
  * no deep compare. A directory root has no events, so for it this is only the asking.
  */
+function useFileJobEvents(root: string | null) {
+  return useJobEvents(root && !parseDirRoot(root) ? root : null);
+}
+
 function useTreeRevision(jobId: string | null): number {
-  const events = useJobEvents(jobId);
+  const events = useFileJobEvents(jobId);
   const bumps = useAsked(jobId);
   const edits = useMemo(
     () =>
@@ -227,7 +233,7 @@ function useTreeRevision(jobId: string | null): number {
 
 /** Count of events that invalidate one open file, plus refreshes asked for. */
 export function useFileRevision(jobId: string | null, path: string | null): number {
-  const events = useJobEvents(jobId);
+  const events = useFileJobEvents(jobId);
   const bumps = useAsked(jobId);
   const edits = useMemo(() => {
     if (!path) return 0;
@@ -602,7 +608,7 @@ export interface Touch {
  * attribution comes from Track A's PostToolUse events.
  */
 export function useTouches(jobId: string | null): Map<string, Touch> {
-  const events = useJobEvents(jobId);
+  const events = useFileJobEvents(jobId);
   return useMemo(() => {
     const out = new Map<string, Touch>();
     for (const e of events) {

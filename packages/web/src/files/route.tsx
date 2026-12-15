@@ -52,7 +52,7 @@ import {
   toggleFolder,
   type FilesState,
 } from './tabs.js';
-import { followLink, followRename, keep, openNew, update, useDirty, useFiles, useScrollMemory } from './useTabs.js';
+import { followLink, followRename, getFiles, keep, openNew, update, useDirty, useFiles, useScrollMemory } from './useTabs.js';
 import { TREE_DEFAULT, TREE_MIN, storedTreeWidth, treeMax, treeWidth } from './width.js';
 import {
   createFile,
@@ -265,9 +265,12 @@ function Files() {
 
   // The column's project is the highlighted one from here on, whoever chose it.
   useEffect(() => {
+    // The scope effect may already have switched the column since this render.
+    const current = getFiles();
+    if (current.project !== s.project || current.job !== s.job) return;
     // Not under all projects, unless a job's link chose it: a project of Files' own picking must not choose for every screen.
     if ((scope !== null || job) && projectId && projects.some((p) => p.id === projectId)) highlight(projectId);
-  }, [projectId, projects, scope, job?.jobId]);
+  }, [projectId, projects, scope, job?.jobId, s.project, s.job]);
 
   const roots = useMemo(() => rootsOf(project, job), [project, job]);
 
