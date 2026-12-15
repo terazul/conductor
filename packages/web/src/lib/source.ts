@@ -40,7 +40,7 @@ export interface Source {
 }
 
 const MAKERS: Record<SourceKey, { mark: string; label: string }> = {
-  claude: { mark: 'C', label: 'Claude' },
+  claude: { mark: 'A', label: 'Anthropic' },
   openai: { mark: 'O', label: 'OpenAI' },
   google: { mark: 'G', label: 'Google' },
   meta: { mark: 'M', label: 'Meta' },
@@ -67,7 +67,7 @@ const PREFIXES: Record<string, SourceKey> = {
 
 /** A bare id, by its name. Anthropic's Bedrock ids carry `anthropic.` with a region in front. */
 const NAMES: [RegExp, SourceKey][] = [
-  [/^claude|anthropic/, 'claude'],
+  [/^claude|anthropic|^(?:opus|sonnet|haiku)(?:$|[-\s]\d)/, 'claude'],
   [/^gpt-|^o[134](?:$|-)/, 'openai'],
   [/^gemini/, 'google'],
   [/^llama/, 'meta'],
@@ -97,7 +97,7 @@ export function sourceOf(agent: Pick<Agent, 'provider' | 'model'>): Source {
 }
 
 /**
- * The square's title: "OpenAI gpt-5 · via Copilot", "Claude opus-5-5". The engine is left out
+ * The square's title: "OpenAI gpt-5 · via Copilot", "Anthropic opus-5-5". The engine is left out
  * when it says nothing new: Claude's own agents, and a mark that is already the engine's.
  */
 export function sourceTitle(agent: Pick<Agent, 'provider' | 'model'>): string {
