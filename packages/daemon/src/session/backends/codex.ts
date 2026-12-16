@@ -1,6 +1,5 @@
 /** Run Conductor agents on Codex using the daemon user's ChatGPT subscription. */
 import { TURN_OUTCOME_INSTRUCTIONS } from '../turn-outcome.js';
-import { randomUUID } from 'node:crypto';
 import type { Autonomy, CodexUsageResponse, CodexUsageWindow, EventPayload, PermissionSuggestion } from '@conductor/shared';
 import { DEFAULT_PORT } from '@conductor/shared';
 import { arbiter } from '../../arbiter/index.js';
@@ -192,7 +191,7 @@ export class CodexBackend implements AgentBackend {
       const approvalPolicy = readOnly || mode === 'dontAsk' || fullAccess ? 'never' : 'on-request';
       if (scope.autonomy.allowGithub && opts.prompt) {
         try {
-          github = await serveCodexGithub(this.#db, scope, (name, input, signal) => this.#ask(name, randomUUID(), input, undefined, signal));
+          github = await serveCodexGithub(this.#db, scope);
         } catch (err) {
           this.#emit({ kind: 'text', text: `GitHub tools are unavailable: ${errorLine(err)}` });
         }

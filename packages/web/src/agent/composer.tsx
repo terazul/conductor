@@ -679,7 +679,7 @@ export function Composer({ agent }: { agent: Agent }) {
               type="button"
               className={`ag-pill${autonomy.allowGithub ? ' is-on' : ''}`}
               aria-pressed={autonomy.allowGithub === true}
-              title={caps.githubTools ? 'Use the project’s GitHub origin. Writes require a job worktree.' : 'GitHub tools require the updated Conductor daemon.'}
+              title={caps.githubTools ? 'Read from the project’s GitHub origin. Authorize commits, pushes and pull requests from a job worktree.' : 'GitHub tools require the updated Conductor daemon.'}
               onClick={() => void toggleGithub()}
               disabled={policy.busy || !caps.githubTools}
             >
