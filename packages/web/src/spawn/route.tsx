@@ -1459,7 +1459,7 @@ function Spawn() {
               type="button"
               className="sp-pill"
               aria-pressed={allowGithub}
-              title={caps.githubTools ? 'Use the project’s GitHub origin. Writes require a job worktree.' : 'GitHub tools require the updated Conductor daemon.'}
+              title={caps.githubTools ? 'Read from the project’s GitHub origin. Authorize commits, pushes and pull requests from a job worktree.' : 'GitHub tools require the updated Conductor daemon.'}
               disabled={!caps.githubTools}
               onClick={() => setAllowGithub(!allowGithub)}
             >

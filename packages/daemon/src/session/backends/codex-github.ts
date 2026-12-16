@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import type { Db } from '../../db/index.js';
 import { jobWhenDone } from '@conductor/shared';
 import { git, gitBoth } from '../../workspace/git.js';
-import type { PermissionDecision, RunnerScope } from '../backend.js';
+import type { RunnerScope } from '../backend.js';
 import { agentsForJob, getAgent, getJob, getProject } from '../store.js';
 import { array, type Json, object, string } from './codex-client.js';
 
@@ -17,7 +17,6 @@ const gitOptions = { env: ssh, timeoutMs };
 const gitConfig = ['-c', 'core.hooksPath=/dev/null', '-c', 'protocol.allow=never', '-c', 'protocol.ssh.allow=always', '-c', 'protocol.https.allow=always'];
 
 type Remote = { url: string; repo: string; sshHost: string | null };
-type Approve = (name: string, input: Json, signal: AbortSignal) => Promise<PermissionDecision>;
 const str = { type: 'string' };
 const number = { type: 'integer', minimum: 1 };
 
@@ -83,7 +82,7 @@ async function readRpc(req: IncomingMessage): Promise<Json> {
   return object(JSON.parse(body));
 }
 
-export async function serveCodexGithub(db: Db, scope: RunnerScope, approve: Approve) {
+export async function serveCodexGithub(db: Db, scope: RunnerScope) {
   const job = getJob(db, scope.jobId);
   const project = getProject(db, scope.projectId);
   if (!job || !project) throw new Error('The GitHub tool needs a project and job.');
@@ -128,14 +127,13 @@ export async function serveCodexGithub(db: Db, scope: RunnerScope, approve: Appr
       return gh([kind, 'view', String(input.number), '--repo', remote.repo, '--json', `${fields},body`], signal);
     }
 
-    // Resolve the branch again before a write, including after an approval wait.
+    // Resolve the branch again before a write.
     const verifyBranch = async () => {
       if ((await git(cwd, ['symbolic-ref', '--quiet', '--short', 'HEAD'], cancellableGit)).trim() !== branch) {
         throw new Error('The job worktree is no longer on its assigned branch.');
       }
     };
     await verifyBranch();
-    const summary: Json = { repository: remote.repo, branch };
     let args: string[] = [];
     let push: Remote | undefined;
     let paths: string[] = [];
@@ -149,7 +147,6 @@ export async function serveCodexGithub(db: Db, scope: RunnerScope, approve: Appr
         return rel;
       });
       if (!paths.length || paths.length > 100) throw new Error('Provide between 1 and 100 paths.');
-      Object.assign(summary, { message, paths });
       args = ['--literal-pathspecs', 'commit', '--only', '-m', message, '--', ...paths];
     } else {
       const urls = (await git(projectPath, ['remote', 'get-url', '--push', '--all', 'origin'], cancellableGit)).trim().split('\n');
@@ -162,14 +159,9 @@ export async function serveCodexGithub(db: Db, scope: RunnerScope, approve: Appr
       if (name === 'github_open_pull_request') {
         const title = boundedText(input.title, 'pull request title', 256);
         const body = boundedText(input.body, 'pull request body', 20_000);
-        Object.assign(summary, { title, body, draft: input.draft === true, base: defaultBranch });
         args = ['pr', 'create', '--repo', remote.repo, '--head', branch, '--base', defaultBranch,
           '--title', title, '--body', body, ...(input.draft === true ? ['--draft'] : [])];
       }
-    }
-    if (scope.autonomy.mode !== 'dontAsk') {
-      const result = await approve(name, summary, signal);
-      if (result.behavior !== 'allow' || Object.keys(result.updatedInput ?? {}).length) throw new Error('GitHub operation was declined.');
     }
     allowed(signal);
     await verifyBranch();

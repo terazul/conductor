@@ -301,13 +301,9 @@ async function main(): Promise<void> {
   });
   configurePush(true);
   git(ROOT, 'remote', 'set-url', 'origin', 'https://github.com/example/finish-verify.git');
-  const approvals: string[] = [];
   const github = await serveCodexGithub(db, {
     agentId: pushAgentId, jobId: 'job_p2', projectId, worktreePath: wt('job_p2'), model: 'gpt-5',
     autonomy: getAgent(db, pushAgentId)!.autonomy, spentUsd: 0,
-  }, async (name) => {
-    approvals.push(name);
-    return { behavior: 'deny', message: 'Test denial' };
   });
   const githubCall = async (name: string, args = {}) => {
     const response = await fetch(github.url, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
@@ -316,13 +312,18 @@ async function main(): Promise<void> {
   try {
     const deferred = await githubCall('github_push');
     check('GitHub push defers to When done with no extra approval or immediate push', !deferred.isError &&
-      deferred.content[0]!.text.includes('No push has run from this call') && approvals.length === 0);
-    await githubCall('github_commit', { message: 'Test', paths: ['README.md'] });
-    await githubCall('github_open_pull_request', { title: 'Review', body: 'Test' });
+      deferred.content[0]!.text.includes('No push has run from this call'));
     configurePush(false);
-    await githubCall('github_push');
-    check('commits, PRs and a push with When done off retain their independent approvals',
-      approvals.join() === 'github_commit,github_open_pull_request,github_push', approvals.join());
+    writeFileSync(join(wt('job_p2'), 'github-permission.txt'), 'Allowed\n');
+    const committed = await githubCall('github_commit', { message: 'GitHub permission check', paths: ['github-permission.txt'] });
+    check('Allow GitHub authorizes a commit directly', !committed.isError &&
+      git(wt('job_p2'), 'log', '-1', '--format=%s') === 'GitHub permission check');
+    setAgentAutonomy(db, pushAgentId, { ...getAgent(db, pushAgentId)!.autonomy, allowGithub: false });
+    for (const name of ['github_commit', 'github_open_pull_request', 'github_push']) {
+      const denied = await githubCall(name);
+      check(`revoking Allow GitHub blocks ${name} immediately`,
+        denied.isError === true && denied.content[0]!.text.includes('GitHub access is disabled'));
+    }
   } finally {
     github.close();
     git(ROOT, 'remote', 'set-url', 'origin', BARE);
